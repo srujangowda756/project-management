@@ -1,0 +1,335 @@
+import { useCallback, useEffect, useState } from 'react'
+import {
+  Kanban,
+  ListTodo,
+  Plus,
+  Search,
+  Settings,
+  User as UserIcon,
+  Users,
+} from 'lucide-react'
+import { api } from '../api'
+import {
+  TASK_PRIORITIES,
+  getProjectStatusMeta,
+} from '../constants'
+import Avatar from './Avatar'
+import KanbanBoard from './KanbanBoard'
+import ProjectTeamLabels from './ProjectTeamLabels'
+import TaskListView from './TaskListView'
+import TaskModal from './TaskModal'
+
+export default function ProjectWorkspace({
+  project,
+  currentUser,
+  refreshSignal,
+  onSelectTask,
+  onEditProject,
+  onDeleteProject,
+  onProjectsChanged,
+}) {
+  const [view, setView] = useState('board')
+  const [tasks, setTasks] = useState([])
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+
+  // Filters
+  const [q, setQ] = useState('')
+  const [priority, setPriority] = useState('')
+  const [assigneeFilter, setAssigneeFilter] = useState('')
+  const [labelId, setLabelId] = useState('')
+  const [overdueOnly, setOverdueOnly] = useState(false)
+
+  const [newTaskModalOpen, setNewTaskModalOpen] = useState(false)
+
+  const canEdit = project.my_role !== 'viewer'
+  const canManageProject = project.my_role === 'owner' || project.my_role === 'admin'
+
+  const fetchProjectTasks = useCallback(async () => {
+    const params = {
+      q: q.trim() || undefined,
+      priority: priority || undefined,
+      label_id: labelId || undefined,
+      overdue: overdueOnly ? true : undefined,
+    }
+    if (assigneeFilter === '__unassigned__') {
+      params.unassigned = true
+    } else if (assigneeFilter) {
+      params.assignee_id = assigneeFilter
+    }
+    return api.listProjectTasks(project.id, params)
+  }, [project.id, q, priority, assigneeFilter, labelId, overdueOnly])
+
+  const loadTasks = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const data = await fetchProjectTasks()
+      setTasks(data)
+    } catch (err) {
+      setError(err.message || 'Could not load tasks')
+    } finally {
+      setLoading(false)
+    }
+  }, [fetchProjectTasks])
+
+  useEffect(() => {
+    let cancelled = false
+    fetchProjectTasks()
+      .then((data) => {
+        if (!cancelled) {
+          setTasks(data)
+          setError('')
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message || 'Could not load tasks')
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [fetchProjectTasks, refreshSignal])
+
+  async function handleCreateTask(payload) {
+    await api.createTask(project.id, payload)
+    await loadTasks()
+    onProjectsChanged()
+  }
+
+  async function handleQuickCreate(payload) {
+    try {
+      await api.createTask(project.id, payload)
+      await loadTasks()
+      onProjectsChanged()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  async function handleMoveTask(taskId, targetStatus, position) {
+    // Optimistic move
+    setTasks((prev) =>
+      prev.map((t) => (t.id === taskId ? { ...t, status: targetStatus, position } : t))
+    )
+    try {
+      await api.moveTask(taskId, { status: targetStatus, position })
+      await loadTasks()
+      onProjectsChanged()
+    } catch (err) {
+      setError(err.message)
+      await loadTasks()
+    }
+  }
+
+  async function handlePatchTask(taskId, payload) {
+    try {
+      await api.updateTask(taskId, payload)
+      await loadTasks()
+      onProjectsChanged()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
+  const statusMeta = getProjectStatusMeta(project.status)
+
+  return (
+    <div className="workspace-container">
+      <header className="project-header">
+        <div className="project-header-left">
+          <span
+            className="project-key-pill lg"
+            style={{
+              backgroundColor: `${project.color}20`,
+              color: project.color,
+            }}
+          >
+            {project.key}
+          </span>
+          <div>
+            <div className="project-title-row">
+              <h1>{project.name}</h1>
+              <span className="status-pill" style={{ color: statusMeta.color }}>
+                {statusMeta.label}
+              </span>
+              <span className="scope-pill">
+                {project.is_personal ? (
+                  <>
+                    <UserIcon size={12} />
+                    <span>Personal</span>
+                  </>
+                ) : (
+                  <>
+                    <Users size={12} />
+                    <span>Team ({project.member_count})</span>
+                  </>
+                )}
+              </span>
+            </div>
+            {project.description && (
+              <p className="muted-sm project-subtitle">{project.description}</p>
+            )}
+          </div>
+        </div>
+
+        <div className="project-header-right">
+          <div className="avatar-stack">
+            {project.members.slice(0, 5).map((m) => (
+              <Avatar key={m.id} user={m.user} size={28} />
+            ))}
+          </div>
+          {canManageProject && (
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={onEditProject}
+              title="Edit project"
+            >
+              <Settings size={15} />
+              <span>Edit</span>
+            </button>
+          )}
+          {canEdit && (
+            <button
+              type="button"
+              className="btn-primary"
+              onClick={() => setNewTaskModalOpen(true)}
+            >
+              <Plus size={16} />
+              <span>New Task</span>
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="workspace-controls">
+        <div className="view-tabs">
+          <button
+            type="button"
+            className={view === 'board' ? 'active' : ''}
+            onClick={() => setView('board')}
+          >
+            <Kanban size={15} />
+            <span>Board</span>
+          </button>
+          <button
+            type="button"
+            className={view === 'list' ? 'active' : ''}
+            onClick={() => setView('list')}
+          >
+            <ListTodo size={15} />
+            <span>List</span>
+          </button>
+          <button
+            type="button"
+            className={view === 'team' ? 'active' : ''}
+            onClick={() => setView('team')}
+          >
+            <Users size={15} />
+            <span>Team &amp; Labels</span>
+          </button>
+        </div>
+
+        {view !== 'team' && (
+          <div className="filter-strip">
+            <div className="search-box">
+              <Search size={14} />
+              <input
+                type="search"
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                placeholder="Filter tasks..."
+              />
+            </div>
+
+            <select value={priority} onChange={(e) => setPriority(e.target.value)}>
+              <option value="">All Priorities</option>
+              {TASK_PRIORITIES.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={assigneeFilter}
+              onChange={(e) => setAssigneeFilter(e.target.value)}
+            >
+              <option value="">All Assignees</option>
+              <option value={currentUser.id}>Assigned to me</option>
+              <option value="__unassigned__">Unassigned</option>
+              {project.members
+                .filter((m) => m.user_id !== currentUser.id)
+                .map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.user.name}
+                  </option>
+                ))}
+            </select>
+
+            {project.labels.length > 0 && (
+              <select value={labelId} onChange={(e) => setLabelId(e.target.value)}>
+                <option value="">All Labels</option>
+                {project.labels.map((lbl) => (
+                  <option key={lbl.id} value={lbl.id}>
+                    {lbl.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <label className="toggle-pill">
+              <input
+                type="checkbox"
+                checked={overdueOnly}
+                onChange={(e) => setOverdueOnly(e.target.checked)}
+              />
+              <span>Overdue</span>
+            </label>
+          </div>
+        )}
+      </div>
+
+      {error && <div className="alert-error">{error}</div>}
+
+      {view === 'team' ? (
+        <ProjectTeamLabels
+          project={project}
+          currentUser={currentUser}
+          onReloadProject={onProjectsChanged}
+          onEditProject={onEditProject}
+          onDeleteProject={onDeleteProject}
+        />
+      ) : loading && tasks.length === 0 ? (
+        <div className="loading-box">Loading project tasks...</div>
+      ) : view === 'board' ? (
+        <KanbanBoard
+          tasks={tasks}
+          canEdit={canEdit}
+          onSelectTask={onSelectTask}
+          onMoveTask={handleMoveTask}
+          onQuickCreate={handleQuickCreate}
+        />
+      ) : (
+        <TaskListView
+          tasks={tasks}
+          members={project.members}
+          canEdit={canEdit}
+          onSelectTask={onSelectTask}
+          onPatchTask={handlePatchTask}
+        />
+      )}
+
+      {newTaskModalOpen && (
+        <TaskModal
+          project={project}
+          onClose={() => setNewTaskModalOpen(false)}
+          onCreate={handleCreateTask}
+        />
+      )}
+    </div>
+  )
+}
