@@ -4,10 +4,8 @@ import {
   CheckCircle2,
   FolderKanban,
   Plus,
-  User as UserIcon,
   Users,
 } from 'lucide-react'
-import { useState } from 'react'
 import {
   formatShortDate,
   getPriorityMeta,
@@ -24,14 +22,6 @@ export default function OverviewView({
   onSelectTask,
   onNewProject,
 }) {
-  const [scope, setScope] = useState('all')
-
-  const filteredProjects = projects.filter((p) => {
-    if (scope === 'personal') return p.is_personal
-    if (scope === 'team') return !p.is_personal
-    return true
-  })
-
   const stats = dashboard || {
     active_projects: 0,
     my_open_tasks: 0,
@@ -46,9 +36,9 @@ export default function OverviewView({
     <div className="page-container">
       <div className="page-header">
         <div>
-          <h1>Workspace Overview</h1>
+          <h1>Company Overview</h1>
           <p className="muted">
-            Track progress across your personal and team projects at a glance.
+            Track progress across all company projects at a glance.
           </p>
         </div>
         <button type="button" className="btn-primary" onClick={onNewProject}>
@@ -104,36 +94,13 @@ export default function OverviewView({
       <div className="overview-grid">
         <section className="panel">
           <div className="panel-header">
-            <h2>Projects ({filteredProjects.length})</h2>
-            <div className="segmented">
-              <button
-                type="button"
-                className={scope === 'all' ? 'active' : ''}
-                onClick={() => setScope('all')}
-              >
-                All
-              </button>
-              <button
-                type="button"
-                className={scope === 'personal' ? 'active' : ''}
-                onClick={() => setScope('personal')}
-              >
-                Personal
-              </button>
-              <button
-                type="button"
-                className={scope === 'team' ? 'active' : ''}
-                onClick={() => setScope('team')}
-              >
-                Team
-              </button>
-            </div>
+            <h2>All Projects ({projects.length})</h2>
           </div>
 
-          {filteredProjects.length === 0 ? (
+          {projects.length === 0 ? (
             <div className="empty-state">
               <FolderKanban size={28} />
-              <h3>No projects in this view</h3>
+              <h3>No projects yet</h3>
               <p>Create a project to organize tasks on a Kanban board or list.</p>
               <button type="button" className="btn-primary" onClick={onNewProject}>
                 <Plus size={15} />
@@ -142,7 +109,7 @@ export default function OverviewView({
             </div>
           ) : (
             <div className="project-cards">
-              {filteredProjects.map((project) => {
+              {projects.map((project) => {
                 const pct =
                   project.task_count > 0
                     ? Math.round((project.completed_task_count / project.task_count) * 100)
@@ -192,17 +159,8 @@ export default function OverviewView({
 
                     <div className="project-card-footer">
                       <div className="scope-tag">
-                        {project.is_personal ? (
-                          <>
-                            <UserIcon size={12} />
-                            <span>Personal</span>
-                          </>
-                        ) : (
-                          <>
-                            <Users size={12} />
-                            <span>{project.member_count} members</span>
-                          </>
-                        )}
+                        <Users size={12} />
+                        <span>{project.member_count} lead{project.member_count === 1 ? '' : 's'}</span>
                       </div>
                       <div className="avatar-stack">
                         {project.members.slice(0, 4).map((m) => (

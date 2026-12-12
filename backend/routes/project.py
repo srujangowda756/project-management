@@ -48,7 +48,7 @@ async def search_users(
     if term:
         pattern = f"%{term}%"
         stmt = stmt.where(or_(User.name.ilike(pattern), User.email.ilike(pattern)))
-    stmt = stmt.order_by(User.name.asc()).limit(15)
+    stmt = stmt.order_by(User.name.asc()).limit(50)
     users = (await db.execute(stmt)).scalars().all()
     return [UserSummary.model_validate(u) for u in users]
 
@@ -60,16 +60,14 @@ async def get_dashboard(
 ):
     projects_stmt = (
         select(Project)
-        .join(ProjectMember, ProjectMember.project_id == Project.id)
         .options(
             selectinload(Project.members).selectinload(ProjectMember.user),
             selectinload(Project.labels),
         )
-        .where(ProjectMember.user_id == current_user.id)
         .order_by(Project.updated_at.desc())
     )
     projects = (await db.execute(projects_stmt)).scalars().unique().all()
-    summaries = await build_project_summaries(db, list(projects), current_user.id)
+    summaries = await build_project_summaries(db, list(projects), current_user)
 
     project_ids = [p.id for p in projects]
     today = date.today()
@@ -126,8 +124,6 @@ async def get_dashboard(
     return DashboardSummaryResponse(
         total_projects=len(summaries),
         active_projects=sum(1 for p in summaries if p.status == ProjectStatus.active),
-        personal_projects=sum(1 for p in summaries if p.is_personal),
-        team_projects=sum(1 for p in summaries if not p.is_personal),
         total_tasks=total_tasks,
         my_open_tasks=my_open_tasks,
         overdue_tasks=overdue_tasks,
@@ -143,19 +139,16 @@ async def get_dashboard(
 @route.get("", response_model=list[ProjectSummaryResponse])
 async def list_projects(
     status: Optional[ProjectStatus] = None,
-    scope: Optional[str] = Query(default=None, pattern="^(personal|team)$"),
     q: Optional[str] = Query(default=None, max_length=100),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = (
         select(Project)
-        .join(ProjectMember, ProjectMember.project_id == Project.id)
         .options(
             selectinload(Project.members).selectinload(ProjectMember.user),
             selectinload(Project.labels),
         )
-        .where(ProjectMember.user_id == current_user.id)
     )
     if status is not None:
         stmt = stmt.where(Project.status == status)
@@ -165,13 +158,7 @@ async def list_projects(
     stmt = stmt.order_by(Project.updated_at.desc())
 
     projects = (await db.execute(stmt)).scalars().unique().all()
-    summaries = await build_project_summaries(db, list(projects), current_user.id)
-
-    if scope == "personal":
-        summaries = [s for s in summaries if s.is_personal]
-    elif scope == "team":
-        summaries = [s for s in summaries if not s.is_personal]
-    return summaries
+    return await build_project_summaries(db, list(projects), current_user)
 
 
 @route.post("", status_code=201, response_model=ProjectSummaryResponse)
@@ -202,7 +189,7 @@ async def create_project(
     await db.commit()
 
     loaded_project, _ = await require_project_access(db, project.id, current_user)
-    summaries = await build_project_summaries(db, [loaded_project], current_user.id)
+    summaries = await build_project_summaries(db, [loaded_project], current_user)
     return summaries[0]
 
 
@@ -213,7 +200,7 @@ async def get_project(
     db: AsyncSession = Depends(get_db),
 ):
     project, _ = await require_project_access(db, project_id, current_user)
-    summaries = await build_project_summaries(db, [project], current_user.id)
+    summaries = await build_project_summaries(db, [project], current_user)
     return summaries[0]
 
 
@@ -232,7 +219,7 @@ async def update_project(
     await db.commit()
 
     loaded_project, _ = await require_project_access(db, project_id, current_user)
-    summaries = await build_project_summaries(db, [loaded_project], current_user.id)
+    summaries = await build_project_summaries(db, [loaded_project], current_user)
     return summaries[0]
 
 

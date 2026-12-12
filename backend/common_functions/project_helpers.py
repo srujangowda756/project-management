@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from model.enum import ProjectRole, TaskStatus
+from model.enum import ProjectRole, Role, TaskStatus
 from model.project import Project, ProjectMember
 from model.task import Task, TaskComment
 from model.user import User
@@ -27,12 +27,23 @@ ROLE_RANK: dict[ProjectRole, int] = {
 }
 
 
+def resolve_project_role(project: Project, user: User) -> ProjectRole:
+    if project.owner_id == user.id:
+        return ProjectRole.owner
+    membership = next((m for m in project.members if m.user_id == user.id), None)
+    if membership is not None:
+        return membership.role
+    if user.role == Role.admin:
+        return ProjectRole.admin
+    return ProjectRole.member
+
+
 async def require_project_access(
     db: AsyncSession,
     project_id: uuid.UUID,
     user: User,
     min_role: ProjectRole = ProjectRole.viewer,
-) -> tuple[Project, ProjectMember]:
+) -> tuple[Project, ProjectRole]:
     result = await db.execute(
         select(Project)
         .options(
@@ -45,20 +56,17 @@ async def require_project_access(
     if project is None:
         raise HTTPException(status_code=404, detail="project not found")
 
-    membership = next((m for m in project.members if m.user_id == user.id), None)
-    if membership is None:
-        raise HTTPException(status_code=403, detail="not a member of this project")
-
-    if ROLE_RANK[membership.role] < ROLE_RANK[min_role]:
+    role = resolve_project_role(project, user)
+    if ROLE_RANK[role] < ROLE_RANK[min_role]:
         raise HTTPException(status_code=403, detail="insufficient project permissions")
 
-    return project, membership
+    return project, role
 
 
 async def build_project_summaries(
     db: AsyncSession,
     projects: list[Project],
-    current_user_id: uuid.UUID,
+    current_user: User,
 ) -> list[ProjectSummaryResponse]:
     if not projects:
         return []
@@ -89,10 +97,7 @@ async def build_project_summaries(
 
     summaries: list[ProjectSummaryResponse] = []
     for project in projects:
-        membership = next(
-            (m for m in project.members if m.user_id == current_user_id), None
-        )
-        my_role = membership.role if membership else ProjectRole.viewer
+        my_role = resolve_project_role(project, current_user)
         member_count = len(project.members)
         bucket = counts[project.id]
         summaries.append(
@@ -109,7 +114,6 @@ async def build_project_summaries(
                 updated_at=project.updated_at,
                 my_role=my_role,
                 member_count=member_count,
-                is_personal=member_count <= 1,
                 task_count=bucket["total"],
                 completed_task_count=bucket["done"],
                 overdue_task_count=bucket["overdue"],

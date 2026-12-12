@@ -15,6 +15,7 @@ export default function App() {
   const [user, setUser] = useState(null)
   const [booting, setBooting] = useState(Boolean(getToken()))
   const [projects, setProjects] = useState([])
+  const [companyUsers, setCompanyUsers] = useState([])
   const [dashboard, setDashboard] = useState(null)
   const [route, setRoute] = useState({ type: 'overview' })
   const [selectedTaskId, setSelectedTaskId] = useState(null)
@@ -34,6 +35,7 @@ export default function App() {
     setToken(null)
     setUser(null)
     setProjects([])
+    setCompanyUsers([])
     setDashboard(null)
     setSelectedTaskId(null)
     setRoute({ type: 'overview' })
@@ -44,12 +46,14 @@ export default function App() {
   }, [handleLogout])
 
   const loadWorkspaceData = useCallback(async () => {
-    const [projList, dashData] = await Promise.all([
+    const [projList, dashData, usersList] = await Promise.all([
       api.listProjects(),
       api.getDashboard(),
+      api.searchUsers(''),
     ])
     setProjects(projList)
     setDashboard(dashData)
+    setCompanyUsers(usersList)
     return projList
   }, [])
 
@@ -191,6 +195,7 @@ export default function App() {
         {route.type === 'project' && activeProject ? (
           <ProjectWorkspace
             project={activeProject}
+            companyUsers={companyUsers}
             currentUser={user}
             refreshSignal={refreshSignal}
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
@@ -219,6 +224,7 @@ export default function App() {
       {selectedTaskId && (
         <TaskDrawer
           taskId={selectedTaskId}
+          companyUsers={companyUsers}
           projectMembers={drawerProject?.members || []}
           projectLabels={drawerProject?.labels || []}
           currentUser={user}
@@ -245,7 +251,10 @@ export default function App() {
       )}
 
       {addUserOpen && (
-        <AddUserModal onClose={() => setAddUserOpen(false)} />
+        <AddUserModal
+          onClose={() => setAddUserOpen(false)}
+          onCreated={() => loadWorkspaceData()}
+        />
       )}
     </div>
   )

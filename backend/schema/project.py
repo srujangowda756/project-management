@@ -226,7 +226,6 @@ class ProjectSummaryResponse(BaseModel):
     updated_at: datetime
     my_role: ProjectRole
     member_count: int
-    is_personal: bool
     task_count: int
     completed_task_count: int
     overdue_task_count: int

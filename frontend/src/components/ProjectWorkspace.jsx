@@ -5,7 +5,6 @@ import {
   Plus,
   Search,
   Settings,
-  User as UserIcon,
   Users,
 } from 'lucide-react'
 import { api } from '../api'
@@ -21,6 +20,7 @@ import TaskModal from './TaskModal'
 
 export default function ProjectWorkspace({
   project,
+  companyUsers = [],
   currentUser,
   refreshSignal,
   onSelectTask,
@@ -156,19 +156,6 @@ export default function ProjectWorkspace({
               <span className="status-pill" style={{ color: statusMeta.color }}>
                 {statusMeta.label}
               </span>
-              <span className="scope-pill">
-                {project.is_personal ? (
-                  <>
-                    <UserIcon size={12} />
-                    <span>Personal</span>
-                  </>
-                ) : (
-                  <>
-                    <Users size={12} />
-                    <span>Team ({project.member_count})</span>
-                  </>
-                )}
-              </span>
             </div>
             {project.description && (
               <p className="muted-sm project-subtitle">{project.description}</p>
@@ -262,11 +249,14 @@ export default function ProjectWorkspace({
               <option value="">All Assignees</option>
               <option value={currentUser.id}>Assigned to me</option>
               <option value="__unassigned__">Unassigned</option>
-              {project.members
-                .filter((m) => m.user_id !== currentUser.id)
-                .map((m) => (
-                  <option key={m.user_id} value={m.user_id}>
-                    {m.user.name}
+              {(companyUsers.length > 0
+                ? companyUsers
+                : project.members.map((m) => m.user)
+              )
+                .filter((u) => u.id !== currentUser.id)
+                .map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
                   </option>
                 ))}
             </select>
@@ -318,7 +308,11 @@ export default function ProjectWorkspace({
       ) : (
         <TaskListView
           tasks={tasks}
-          members={project.members}
+          users={
+            companyUsers.length > 0
+              ? companyUsers
+              : project.members.map((m) => m.user)
+          }
           canEdit={canEdit}
           onSelectTask={onSelectTask}
           onPatchTask={handlePatchTask}
@@ -328,6 +322,11 @@ export default function ProjectWorkspace({
       {newTaskModalOpen && (
         <TaskModal
           project={project}
+          users={
+            companyUsers.length > 0
+              ? companyUsers
+              : project.members.map((m) => m.user)
+          }
           onClose={() => setNewTaskModalOpen(false)}
           onCreate={handleCreateTask}
         />

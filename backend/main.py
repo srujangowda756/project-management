@@ -4,10 +4,10 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from core.config import settings
 from database import Base, engine
-import model.audit_log  
-import model.project  
-import model.task 
-import model.user 
+import model.audit_log  # noqa: F401
+import model.project  # noqa: F401
+import model.task  # noqa: F401
+import model.user  # noqa: F401
 from routes.admin import route as admin_route
 from routes.project import route as project_router
 from routes.task import route as task_router
@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Project Management API",
     description="Personal and team project management backend",
-    version="1.0.1",
+    version="1.0.0",
     lifespan=lifespan,
 )
 

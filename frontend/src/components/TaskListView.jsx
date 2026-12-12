@@ -10,7 +10,7 @@ import Avatar from './Avatar'
 
 export default function TaskListView({
   tasks,
-  members,
+  users = [],
   canEdit,
   onSelectTask,
   onPatchTask,
@@ -117,9 +117,9 @@ export default function TaskListView({
                         }
                       >
                         <option value="">Unassigned</option>
-                        {members.map((m) => (
-                          <option key={m.user_id} value={m.user_id}>
-                            {m.user.name}
+                        {users.map((u) => (
+                          <option key={u.id} value={u.id}>
+                            {u.name}
                           </option>
                         ))}
                       </select>

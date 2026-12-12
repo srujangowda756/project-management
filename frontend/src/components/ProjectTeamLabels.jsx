@@ -111,7 +111,7 @@ export default function ProjectTeamLabels({
         <div className="panel-header">
           <div className="panel-title-icon">
             <Users size={17} />
-            <h2>Collaborators ({project.members.length})</h2>
+            <h2>Project Roles ({project.members.length})</h2>
           </div>
           {canManageTeam && (
             <button type="button" className="btn-secondary btn-sm" onClick={onEditProject}>
@@ -121,9 +121,8 @@ export default function ProjectTeamLabels({
         </div>
 
         <p className="muted-sm section-hint">
-          {project.is_personal
-            ? 'This is currently a personal project. Add collaborators below to turn it into a shared team project.'
-            : 'Manage who has access to this project and what they can do.'}
+          Everyone in the company can view and collaborate on this project. Assign explicit
+          project admins or read-only viewers below if needed.
         </p>
 
         {canManageTeam && (

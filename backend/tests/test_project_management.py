@@ -73,7 +73,7 @@ async def _register_and_login(
 
 
 @pytest.mark.asyncio
-async def test_personal_and_team_project_workflow(client: AsyncClient):
+async def test_company_project_workflow(client: AsyncClient):
     alice, alice_hdr = await _register_and_login(
         client, "Alice Owner", "alice@example.com"
     )
@@ -84,7 +84,7 @@ async def test_personal_and_team_project_workflow(client: AsyncClient):
         client, "Carol Viewer", "carol@example.com"
     )
 
-    # Create a personal project (key derived automatically)
+    # Create a company project (key derived automatically)
     res = await client.post(
         "/projects",
         headers=alice_hdr,
@@ -93,9 +93,16 @@ async def test_personal_and_team_project_workflow(client: AsyncClient):
     assert res.status_code == 201, res.text
     project = res.json()
     assert project["key"] == "WR"
-    assert project["is_personal"] is True
+    assert "is_personal" not in project
     assert project["my_role"] == "owner"
     pid = project["id"]
+
+    # Bob sees the project right away even before being added to project_members
+    bob_projects = await client.get("/projects", headers=bob_hdr)
+    assert bob_projects.status_code == 200
+    assert len(bob_projects.json()) == 1
+    assert bob_projects.json()[0]["id"] == pid
+    assert bob_projects.json()[0]["my_role"] == "member"
 
     # Search users
     search = await client.get("/projects/users/search?q=bob", headers=alice_hdr)
@@ -103,7 +110,7 @@ async def test_personal_and_team_project_workflow(client: AsyncClient):
     assert len(search.json()) == 1
     assert search.json()[0]["id"] == bob["id"]
 
-    # Add Bob as member and Carol as viewer -> now becomes a team project
+    # Add Carol explicitly as viewer (read-only) and Bob as member
     add_bob = await client.post(
         f"/projects/{pid}/members",
         headers=alice_hdr,
@@ -118,11 +125,10 @@ async def test_personal_and_team_project_workflow(client: AsyncClient):
     )
     assert add_carol.status_code == 201, add_carol.text
 
-    team_list = await client.get("/projects?scope=team", headers=alice_hdr)
-    assert team_list.status_code == 200
-    assert len(team_list.json()) == 1
-    assert team_list.json()[0]["member_count"] == 3
-    assert team_list.json()[0]["is_personal"] is False
+    proj_list = await client.get("/projects", headers=alice_hdr)
+    assert proj_list.status_code == 200
+    assert len(proj_list.json()) == 1
+    assert proj_list.json()[0]["member_count"] == 3
 
     # Viewer cannot create a task
     denied = await client.post(
@@ -228,7 +234,7 @@ async def test_personal_and_team_project_workflow(client: AsyncClient):
     dash = await client.get("/projects/dashboard", headers=alice_hdr)
     assert dash.status_code == 200
     assert dash.json()["total_projects"] == 1
-    assert dash.json()["team_projects"] == 1
+    assert "personal_projects" not in dash.json()
     assert dash.json()["total_tasks"] == 2
 
     # Member cannot delete project, only owner can
@@ -271,11 +277,21 @@ async def test_task_filters_my_tasks_and_isolation(client: AsyncClient):
     )
     assert bad_lbl.status_code == 400
 
-    # Non-member cannot be assigned
+    # Any company user (Bob) can be assigned directly, while unknown UUIDs fail
+    assigned_bob = await client.post(
+        f"/projects/{p1['id']}/tasks",
+        headers=alice_hdr,
+        json={"title": "Cross-company task", "assignee_id": bob["id"]},
+    )
+    assert assigned_bob.status_code == 201
+
     bad_assignee = await client.post(
         f"/projects/{p1['id']}/tasks",
         headers=alice_hdr,
-        json={"title": "Invalid assignee", "assignee_id": bob["id"]},
+        json={
+            "title": "Unknown assignee",
+            "assignee_id": "00000000-0000-0000-0000-000000000000",
+        },
     )
     assert bad_assignee.status_code == 400
 
@@ -308,9 +324,10 @@ async def test_task_filters_my_tasks_and_isolation(client: AsyncClient):
     assert len(unassigned.json()) == 1
     assert unassigned.json()[0]["title"] == "Backlog item"
 
-    # Bob cannot access Alice's private project
-    forbidden = await client.get(f"/projects/{p1['id']}", headers=bob_hdr)
-    assert forbidden.status_code == 403
+    # Bob sees Alice's project in company-wide listing & detail
+    bob_view = await client.get(f"/projects/{p1['id']}", headers=bob_hdr)
+    assert bob_view.status_code == 200
+    assert bob_view.json()["id"] == p1["id"]
 
     # Admin remove user removes Bob and returns 404 on repeat
     rem_ok = await client.post(f"/admin/remove-user?id={bob['id']}")

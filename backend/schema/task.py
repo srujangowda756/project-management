@@ -161,8 +161,6 @@ class TaskDetailResponse(TaskResponse):
 class DashboardSummaryResponse(BaseModel):
     total_projects: int
     active_projects: int
-    personal_projects: int
-    team_projects: int
     total_tasks: int
     my_open_tasks: int
     overdue_tasks: int

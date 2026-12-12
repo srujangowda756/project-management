@@ -4,6 +4,7 @@ import { TASK_PRIORITIES, TASK_STATUSES } from '../constants'
 
 export default function TaskModal({
   project,
+  users = [],
   initialStatus = 'todo',
   onClose,
   onCreate,
@@ -108,9 +109,9 @@ export default function TaskModal({
               <span>Assignee</span>
               <select value={assigneeId} onChange={(e) => setAssigneeId(e.target.value)}>
                 <option value="">Unassigned</option>
-                {project.members.map((m) => (
-                  <option key={m.user_id} value={m.user_id}>
-                    {m.user.name}
+                {users.map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name}
                   </option>
                 ))}
               </select>

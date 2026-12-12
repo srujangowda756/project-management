@@ -15,7 +15,7 @@ from common_functions.project_helpers import (
 from core.auth import get_current_user
 from database import get_db
 from model.enum import ProjectRole, TaskPriority, TaskStatus
-from model.project import Label, Project, ProjectMember
+from model.project import Label, Project
 from model.task import Task, TaskChecklistItem, TaskComment
 from model.user import User
 from schema.project import UserSummary
@@ -42,9 +42,12 @@ async def _validate_assignee_and_labels(
     label_ids: Optional[list[uuid.UUID]],
 ) -> Optional[list[Label]]:
     if assignee_id is not None:
-        if not any(m.user_id == assignee_id for m in project.members):
+        assignee = (
+            await db.execute(select(User.id).where(User.id == assignee_id))
+        ).scalar_one_or_none()
+        if assignee is None:
             raise HTTPException(
-                status_code=400, detail="assignee must be a member of the project"
+                status_code=400, detail="assignee user not found"
             )
 
     if label_ids is None:
@@ -70,14 +73,14 @@ async def _load_task_for_member(
     user: User,
     min_role: ProjectRole = ProjectRole.viewer,
     include_comments: bool = False,
-) -> tuple[Task, Project, ProjectMember]:
+) -> tuple[Task, Project, ProjectRole]:
     task = await load_task_with_relations(db, task_id, include_comments=include_comments)
     if task is None:
         raise HTTPException(status_code=404, detail="task not found")
-    project, membership = await require_project_access(
+    project, role = await require_project_access(
         db, task.project_id, user, min_role=min_role
     )
-    return task, project, membership
+    return task, project, role
 
 
 @route.get("/tasks/my", response_model=list[TaskResponse])
@@ -91,7 +94,6 @@ async def list_my_tasks(
 ):
     stmt = (
         select(Task)
-        .join(ProjectMember, ProjectMember.project_id == Task.project_id)
         .options(
             selectinload(Task.project),
             selectinload(Task.assignee),
@@ -99,10 +101,7 @@ async def list_my_tasks(
             selectinload(Task.labels),
             selectinload(Task.checklist_items),
         )
-        .where(
-            ProjectMember.user_id == current_user.id,
-            Task.assignee_id == current_user.id,
-        )
+        .where(Task.assignee_id == current_user.id)
     )
     if status is not None:
         stmt = stmt.where(Task.status == status)
@@ -446,14 +445,14 @@ async def delete_comment(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, _, membership = await _load_task_for_member(
+    task, _, role = await _load_task_for_member(
         db, task_id, current_user, min_role=ProjectRole.viewer, include_comments=True
     )
     comment = next((c for c in task.comments if c.id == comment_id), None)
     if comment is None:
         raise HTTPException(status_code=404, detail="comment not found")
 
-    if comment.author_id != current_user.id and membership.role not in (
+    if comment.author_id != current_user.id and role not in (
         ProjectRole.admin,
         ProjectRole.owner,
     ):

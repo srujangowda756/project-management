@@ -30,15 +30,15 @@ export default function AuthView({ onAuthSuccess }) {
           <FolderKanban size={22} />
           <span>ProjectFlow</span>
         </div>
-        <h1>Plan, track, and ship your personal &amp; team projects.</h1>
+        <h1>Plan, track, and ship your company projects.</h1>
         <p className="auth-lead">
-          Organize work across Kanban boards and structured lists, set priorities and due
-          dates, track checklists, and collaborate with teammates in one workspace.
+          Organize company work across Kanban boards and structured lists, set priorities and
+          due dates, track checklists, and collaborate with your team in one workspace.
         </p>
         <ul className="auth-highlights">
           <li>
             <CheckCircle2 size={16} />
-            <span>Personal projects &amp; shared team workspaces with role permissions</span>
+            <span>Shared company workspace — everyone sees all projects</span>
           </li>
           <li>
             <CheckCircle2 size={16} />

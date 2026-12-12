@@ -19,6 +19,7 @@ import Avatar from './Avatar'
 
 export default function TaskDrawer({
   taskId,
+  companyUsers = [],
   projectMembers = [],
   projectLabels = [],
   currentUser,
@@ -174,7 +175,8 @@ export default function TaskDrawer({
     }
   }
 
-  const members = projectMembers.length > 0 ? projectMembers : []
+  const assignableUsers =
+    companyUsers.length > 0 ? companyUsers : projectMembers.map((m) => m.user)
   const labels = projectLabels.length > 0 ? projectLabels : task?.labels || []
   const overdue = task ? isOverdue(task.due_date, task.status) : false
 
@@ -275,13 +277,13 @@ export default function TaskDrawer({
                   }
                 >
                   <option value="">Unassigned</option>
-                  {members.map((m) => (
-                    <option key={m.user_id} value={m.user_id}>
-                      {m.user.name}
+                  {assignableUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.name}
                     </option>
                   ))}
                   {task.assignee &&
-                    !members.some((m) => m.user_id === task.assignee.id) && (
+                    !assignableUsers.some((u) => u.id === task.assignee.id) && (
                       <option value={task.assignee.id}>{task.assignee.name}</option>
                     )}
                 </select>

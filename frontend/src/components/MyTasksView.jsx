@@ -75,7 +75,7 @@ export default function MyTasksView({ onSelectTask, onSelectProject, refreshSign
       <div className="page-header">
         <div>
           <h1>My Tasks</h1>
-          <p className="muted">All tasks assigned to you across personal and team projects.</p>
+          <p className="muted">All tasks assigned to you across company projects.</p>
         </div>
       </div>
 
