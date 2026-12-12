@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Menu } from 'lucide-react'
 import { api, getToken, setToken, setUnauthorizedHandler } from './api'
 import AuthView from './components/AuthView'
+import AddUserModal from './components/AddUserModal'
 import MyTasksView from './components/MyTasksView'
 import OverviewView from './components/OverviewView'
 import ProfileModal from './components/ProfileModal'
@@ -18,6 +19,7 @@ export default function App() {
   const [route, setRoute] = useState({ type: 'overview' })
   const [selectedTaskId, setSelectedTaskId] = useState(null)
   const [projectModalState, setProjectModalState] = useState(null) // null | { project?: obj }
+  const [addUserOpen, setAddUserOpen] = useState(false)
   const [profileOpen, setProfileOpen] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [refreshSignal, setRefreshSignal] = useState(0)
@@ -162,6 +164,10 @@ export default function App() {
           setProjectModalState({})
           setMobileSidebarOpen(false)
         }}
+        onAddUser={() => {
+          setAddUserOpen(true)
+          setMobileSidebarOpen(false)
+        }}
         onOpenProfile={() => setProfileOpen(true)}
         onLogout={handleLogout}
         theme={theme}
@@ -190,6 +196,7 @@ export default function App() {
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onEditProject={() => setProjectModalState({ project: activeProject })}
             onDeleteProject={() => handleDeleteProject(activeProject)}
+            onAddUser={() => setAddUserOpen(true)}
             onProjectsChanged={refreshAll}
           />
         ) : route.type === 'my-tasks' ? (
@@ -235,6 +242,10 @@ export default function App() {
           onClose={() => setProfileOpen(false)}
           onUpdated={(updated) => setUser(updated)}
         />
+      )}
+
+      {addUserOpen && (
+        <AddUserModal onClose={() => setAddUserOpen(false)} />
       )}
     </div>
   )

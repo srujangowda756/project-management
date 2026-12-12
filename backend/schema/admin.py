@@ -1,24 +1,16 @@
 import uuid
-from typing import Optional
+from datetime import datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from model.enum import Role
-
-
-class AdminAction(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    reason: Optional[str] = Field(default=None, max_length=500)
 
 
 class AdminUserResponse(BaseModel):
     id: uuid.UUID
     name: str
     email: str
-    phone: str
-    phone_verified: bool
-    is_blocked: bool
     role: Role
+    created_at: datetime
 
     model_config = {"from_attributes": True}

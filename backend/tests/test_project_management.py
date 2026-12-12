@@ -58,13 +58,14 @@ async def client(tmp_path):
 
 
 async def _register_and_login(
-    client: AsyncClient, name: str, email: str, phone: str, password: str = "StrongPass123"
+    client: AsyncClient, name: str, email: str, password: str = "StrongPass123"
 ) -> tuple[dict, dict]:
     reg = await client.post(
-        "/user/register",
-        json={"name": name, "email": email, "phone": phone, "password": password},
+        "/admin/add-new-user",
+        json={"name": name, "email": email, "password": password},
     )
     assert reg.status_code == 201, reg.text
+    assert "password_hash" not in reg.json()
     login = await client.post("/user/login", json={"email": email, "password": password})
     assert login.status_code == 200, login.text
     token = login.json()["access_token"]
@@ -74,13 +75,13 @@ async def _register_and_login(
 @pytest.mark.asyncio
 async def test_personal_and_team_project_workflow(client: AsyncClient):
     alice, alice_hdr = await _register_and_login(
-        client, "Alice Owner", "alice@example.com", "9876543210"
+        client, "Alice Owner", "alice@example.com"
     )
     bob, bob_hdr = await _register_and_login(
-        client, "Bob Member", "bob@example.com", "9876543211"
+        client, "Bob Member", "bob@example.com"
     )
     carol, carol_hdr = await _register_and_login(
-        client, "Carol Viewer", "carol@example.com", "9876543212"
+        client, "Carol Viewer", "carol@example.com"
     )
 
     # Create a personal project (key derived automatically)
@@ -241,10 +242,10 @@ async def test_personal_and_team_project_workflow(client: AsyncClient):
 @pytest.mark.asyncio
 async def test_task_filters_my_tasks_and_isolation(client: AsyncClient):
     alice, alice_hdr = await _register_and_login(
-        client, "Alice", "alice2@example.com", "9876543220"
+        client, "Alice", "alice2@example.com"
     )
     bob, bob_hdr = await _register_and_login(
-        client, "Bob", "bob2@example.com", "9876543221"
+        client, "Bob", "bob2@example.com"
     )
 
     p1 = (
@@ -310,3 +311,9 @@ async def test_task_filters_my_tasks_and_isolation(client: AsyncClient):
     # Bob cannot access Alice's private project
     forbidden = await client.get(f"/projects/{p1['id']}", headers=bob_hdr)
     assert forbidden.status_code == 403
+
+    # Admin remove user removes Bob and returns 404 on repeat
+    rem_ok = await client.post(f"/admin/remove-user?id={bob['id']}")
+    assert rem_ok.status_code == 200
+    rem_missing = await client.post(f"/admin/remove-user?id={bob['id']}")
+    assert rem_missing.status_code == 404

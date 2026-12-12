@@ -1,108 +1,47 @@
 import uuid
-import logging
-from core.storage import delete_keys, profile_keys, signed_url
-logger = logging.getLogger(__name__)
+
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from core.auth import require_role
+from core.utlity import hash_password
 from database import get_db
-from model.audit_log import AuditLog
-from model.enum import Role
 from model.user import User
-from schema.admin import AdminAction, AdminUserResponse
+from schema.admin import AdminUserResponse
+from schema.user import UserRegister
 
 route = APIRouter(prefix="/admin", tags=["admin"])
 
-staff = require_role(Role.moderator, Role.admin)
 
-
-async def _load_target(db: AsyncSession, actor: User, user_id: uuid.UUID) -> User:
-    result = await db.execute(select(User).where(User.id == user_id))
-    target = result.scalars().first()
-    if target is None:
-        raise HTTPException(status_code=404, detail="user not found")
-    if target.id == actor.id:
-        raise HTTPException(status_code=400, detail="cannot act on yourself")
-    if target.role != Role.user and actor.role != Role.admin:
-        raise HTTPException(status_code=403, detail="forbidden")
-    return target
-
-
-async def _finish(db: AsyncSession, actor: User, target: User, action: str, reason):
-    db.add(AuditLog(actor_id=actor.id, target_id=target.id, action=action, reason=reason))
-    await db.commit()
-    await db.refresh(target)
-    return target
-
-
-@route.post("/users/{user_id}/verify", response_model=AdminUserResponse)
-async def verify_user(
-    user_id: uuid.UUID,
-    data: AdminAction,
-    actor: User = Depends(staff),
+@route.post("/add-new-user", status_code=201, response_model=AdminUserResponse)
+async def add_new_user(
+    data: UserRegister,
     db: AsyncSession = Depends(get_db),
 ):
-    target = await _load_target(db, actor, user_id)
-    target.phone_verified = True
-    return await _finish(db, actor, target, "verify_phone", data.reason)
-
-
-@route.post("/users/{user_id}/block", response_model=AdminUserResponse)
-async def block_user(
-    user_id: uuid.UUID,
-    data: AdminAction,
-    actor: User = Depends(staff),
-    db: AsyncSession = Depends(get_db),
-):
-    target = await _load_target(db, actor, user_id)
-    target.is_blocked = True
-    return await _finish(db, actor, target, "block", data.reason)
-
-
-@route.post("/users/{user_id}/unblock", response_model=AdminUserResponse)
-async def unblock_user(
-    user_id: uuid.UUID,
-    data: AdminAction,
-    actor: User = Depends(staff),
-    db: AsyncSession = Depends(get_db),
-):
-    target = await _load_target(db, actor, user_id)
-    target.is_blocked = False
-    return await _finish(db, actor, target, "unblock", data.reason)
-
-
-@route.post("/users/{user_id}/photo/remove", response_model=AdminUserResponse)
-async def remove_photo(
-    user_id: uuid.UUID,
-    data: AdminAction,
-    actor: User = Depends(staff),
-    db: AsyncSession = Depends(get_db),
-):
-    target = await _load_target(db, actor, user_id)
-    old_id = target.profile_photo_id
-    if old_id is None:
-        raise HTTPException(status_code=404, detail="no photo")
-    target.profile_photo_id = None
-    target = await _finish(db, actor, target, "remove_photo", data.reason)
+    new_user = User(
+        name=data.name,
+        email=data.email,
+        password_hash=await hash_password(data.password),
+    )
     try:
-        await delete_keys(list(profile_keys(old_id)))
-    except Exception:
-        logger.exception("failed to delete photo %s", old_id)
-    return target
+        db.add(new_user)
+        await db.commit()
+        await db.refresh(new_user)
+    except IntegrityError:
+        await db.rollback()
+        raise HTTPException(status_code=400, detail="email already registered")
+    return new_user
 
 
-@route.get("/users/{user_id}/photo")
-async def view_photo(
-    user_id: uuid.UUID,
-    actor: User = Depends(staff),
+@route.post("/remove-user", status_code=200)
+async def remove_user(
+    id: uuid.UUID,
     db: AsyncSession = Depends(get_db),
 ):
-    result = await db.execute(select(User).where(User.id == user_id))
-    target = result.scalars().first()
-    if target is None or target.profile_photo_id is None:
-        raise HTTPException(status_code=404, detail="no photo")
-    db.add(AuditLog(actor_id=actor.id, target_id=target.id, action="view_photo", reason=None))
+    result = await db.execute(delete(User).where(User.id == id))
+    if result.rowcount == 0:
+        await db.rollback()
+        raise HTTPException(status_code=404, detail="user not found")
     await db.commit()
-    return {"url": signed_url(profile_keys(target.profile_photo_id)[0])}
+    return {"detail": "user removed", "id": str(id)}

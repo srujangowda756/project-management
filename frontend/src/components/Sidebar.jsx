@@ -7,6 +7,7 @@ import {
   Plus,
   Sun,
   User as UserIcon,
+  UserPlus,
   Users,
 } from 'lucide-react'
 import Avatar from './Avatar'
@@ -17,6 +18,7 @@ export default function Sidebar({
   activeRoute,
   onNavigate,
   onNewProject,
+  onAddUser,
   onOpenProfile,
   onLogout,
   theme,
@@ -70,6 +72,10 @@ export default function Sidebar({
         >
           <CheckSquare size={16} />
           <span>My Tasks</span>
+        </button>
+        <button type="button" className="nav-item" onClick={onAddUser}>
+          <UserPlus size={16} />
+          <span>Add User</span>
         </button>
       </nav>
 

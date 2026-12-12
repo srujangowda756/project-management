@@ -10,6 +10,7 @@ export default function ProjectTeamLabels({
   onReloadProject,
   onEditProject,
   onDeleteProject,
+  onAddUser,
 }) {
   const [searchTerm, setSearchTerm] = useState('')
   const [searchResults, setSearchResults] = useState([])
@@ -192,6 +193,15 @@ export default function ProjectTeamLabels({
                 <span>Invite</span>
               </button>
             </form>
+
+            {onAddUser && (
+              <div className="invite-footer-row">
+                <span className="muted-sm">Person not registered yet?</span>
+                <button type="button" className="btn-link" onClick={onAddUser}>
+                  Create user account
+                </button>
+              </div>
+            )}
           </div>
         )}
 

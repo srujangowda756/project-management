@@ -6,8 +6,8 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 class Settings(BaseSettings):
 
-    DATABASE_URL: str = "sqlite+aiosqlite:///./project_management.db"
-    SECRET_KEY: str = "dev-insecure-secret-key-change-in-production"
+    DATABASE_URL: str
+    SECRET_KEY:str
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 90
     ALGORITHM: str = "HS256"
     S3_ENDPOINT: Optional[str] = None

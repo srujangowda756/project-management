@@ -43,7 +43,7 @@ async def search_users(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    stmt = select(User).where(User.is_blocked.is_(False))
+    stmt = select(User)
     term = q.strip()
     if term:
         pattern = f"%{term}%"
@@ -270,7 +270,7 @@ async def add_project_member(
         stmt = stmt.where(User.email == data.email)
 
     target_user = (await db.execute(stmt)).scalars().first()
-    if target_user is None or target_user.is_blocked:
+    if target_user is None:
         raise HTTPException(status_code=404, detail="user not found")
 
     if any(m.user_id == target_user.id for m in project.members):

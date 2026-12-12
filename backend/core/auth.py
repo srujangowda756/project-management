@@ -48,15 +48,8 @@ async def get_current_user(
     user = result.scalars().first()
     if user is None:
         raise _401
-    if user.is_blocked:
-        raise HTTPException(status_code=403, detail="account blocked")
     return user
 
-
-async def get_verified_user(user: User = Depends(get_current_user)) -> User:
-    if not user.phone_verified:
-        raise HTTPException(status_code=403, detail="phone not verified")
-    return user
 
 def require_role(*roles: Role):
     async def checker(user: User = Depends(get_current_user)) -> User:
@@ -65,8 +58,3 @@ def require_role(*roles: Role):
         return user
 
     return checker
-
-async def get_complete_user(user: User = Depends(get_verified_user)) -> User:
-    if user.profile_photo_id is None:
-        raise HTTPException(status_code=403, detail="profile photo required")
-    return user

@@ -1,12 +1,9 @@
 import { useState } from 'react'
-import { FolderKanban, ArrowRight, CheckCircle2 } from 'lucide-react'
+import { ArrowRight, CheckCircle2, FolderKanban } from 'lucide-react'
 import { api } from '../api'
 
 export default function AuthView({ onAuthSuccess }) {
-  const [mode, setMode] = useState('login')
-  const [name, setName] = useState('')
   const [email, setEmail] = useState('')
-  const [phone, setPhone] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -17,14 +14,6 @@ export default function AuthView({ onAuthSuccess }) {
     setLoading(true)
 
     try {
-      if (mode === 'register') {
-        await api.register({
-          name: name.trim(),
-          email: email.trim(),
-          phone: phone.trim(),
-          password,
-        })
-      }
       const loginRes = await api.login({ email: email.trim(), password })
       onAuthSuccess(loginRes.access_token)
     } catch (err) {
@@ -63,55 +52,12 @@ export default function AuthView({ onAuthSuccess }) {
       </div>
 
       <div className="auth-card">
-        <div className="auth-tabs">
-          <button
-            type="button"
-            className={mode === 'login' ? 'active' : ''}
-            onClick={() => {
-              setMode('login')
-              setError('')
-            }}
-          >
-            Sign In
-          </button>
-          <button
-            type="button"
-            className={mode === 'register' ? 'active' : ''}
-            onClick={() => {
-              setMode('register')
-              setError('')
-            }}
-          >
-            Create Account
-          </button>
+        <div className="auth-card-header">
+          <h2>Sign In</h2>
+          <p className="muted-sm">Enter your workspace credentials to continue.</p>
         </div>
 
         <form onSubmit={handleSubmit} className="auth-form">
-          {mode === 'register' && (
-            <>
-              <label className="field">
-                <span>Full Name</span>
-                <input
-                  type="text"
-                  required
-                  value={name}
-                  onChange={(e) => setName(e.target.value)}
-                  placeholder="Alex Rivera"
-                />
-              </label>
-              <label className="field">
-                <span>Phone Number</span>
-                <input
-                  type="tel"
-                  required
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
-                  placeholder="+15551234567"
-                />
-              </label>
-            </>
-          )}
-
           <label className="field">
             <span>Email Address</span>
             <input
@@ -128,19 +74,22 @@ export default function AuthView({ onAuthSuccess }) {
             <input
               type="password"
               required
-              minLength={mode === 'register' ? 8 : 1}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder={mode === 'register' ? 'At least 8 characters' : 'Enter password'}
+              placeholder="Enter password"
             />
           </label>
 
           {error && <div className="alert-error">{error}</div>}
 
           <button type="submit" className="btn-primary btn-full" disabled={loading}>
-            <span>{loading ? 'Please wait...' : mode === 'login' ? 'Sign In' : 'Create Account'}</span>
+            <span>{loading ? 'Signing in...' : 'Sign In'}</span>
             <ArrowRight size={16} />
           </button>
+
+          <p className="muted-sm auth-note">
+            Accounts are provisioned by an administrator.
+          </p>
         </form>
       </div>
     </div>

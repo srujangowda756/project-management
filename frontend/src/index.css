@@ -283,27 +283,37 @@ textarea:focus {
   box-shadow: var(--shadow);
 }
 
-.auth-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 4px;
-  margin-bottom: 20px;
+.auth-card-header {
+  margin-bottom: 18px;
 }
-.auth-tabs button {
+.auth-card-header h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+}
+.auth-note {
+  margin: 4px 0 0;
+  text-align: center;
+}
+.no-margin {
+  margin: 0;
+}
+.btn-link {
   border: none;
   background: transparent;
-  padding: 8px;
-  border-radius: 7px;
-  font-weight: 500;
-  color: var(--text-muted);
+  padding: 0;
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
 }
-.auth-tabs button.active {
-  background: var(--bg-card);
-  color: var(--text);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.15);
+.btn-link:hover {
+  text-decoration: underline;
+}
+.invite-footer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-top: 2px;
 }
 
 .auth-form {

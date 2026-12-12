@@ -26,6 +26,7 @@ export default function ProjectWorkspace({
   onSelectTask,
   onEditProject,
   onDeleteProject,
+  onAddUser,
   onProjectsChanged,
 }) {
   const [view, setView] = useState('board')
@@ -302,6 +303,7 @@ export default function ProjectWorkspace({
           onReloadProject={onProjectsChanged}
           onEditProject={onEditProject}
           onDeleteProject={onDeleteProject}
+          onAddUser={onAddUser}
         />
       ) : loading && tasks.length === 0 ? (
         <div className="loading-box">Loading project tasks...</div>

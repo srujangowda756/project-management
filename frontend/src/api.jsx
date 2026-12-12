@@ -77,7 +77,6 @@ async function request(path, { method = 'GET', body, params, isFormData = false 
 export const api = {
   // Auth & User
   login: (data) => request('/user/login', { method: 'POST', body: data }),
-  register: (data) => request('/user/register', { method: 'POST', body: data }),
   getMe: () => request('/user/me'),
   updateMe: (data) => request('/user/me', { method: 'PATCH', body: data }),
   uploadPhoto: (file) => {
@@ -86,6 +85,11 @@ export const api = {
     return request('/user/me/photo', { method: 'PUT', body: fd, isFormData: true })
   },
   searchUsers: (q) => request('/projects/users/search', { params: { q } }),
+
+  // Admin
+  adminAddUser: (data) => request('/admin/add-new-user', { method: 'POST', body: data }),
+  adminRemoveUser: (id) =>
+    request('/admin/remove-user', { method: 'POST', params: { id } }),
 
   // Dashboard & Projects
   getDashboard: () => request('/projects/dashboard'),
