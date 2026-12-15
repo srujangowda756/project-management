@@ -5,7 +5,7 @@ from typing import Optional
 from pydantic import BaseModel, Field, field_validator
 
 from model.enum import TaskPriority, TaskStatus
-from schema.project import LabelResponse, ProjectSummaryResponse, UserSummary
+from schema.project import ProjectSummaryResponse, UserSummary
 
 
 class ChecklistItemCreate(BaseModel):
@@ -86,7 +86,6 @@ class TaskCreate(BaseModel):
     priority: TaskPriority = TaskPriority.medium
     due_date: Optional[date] = None
     assignee_id: Optional[uuid.UUID] = None
-    label_ids: list[uuid.UUID] = []
 
     @field_validator("title")
     @classmethod
@@ -107,7 +106,6 @@ class TaskUpdate(BaseModel):
     position: Optional[int] = Field(default=None, ge=0)
     due_date: Optional[date] = None
     assignee_id: Optional[uuid.UUID] = None
-    label_ids: Optional[list[uuid.UUID]] = None
 
     @field_validator("title")
     @classmethod
@@ -118,13 +116,6 @@ class TaskUpdate(BaseModel):
         if not v:
             raise ValueError("task title cannot be blank")
         return v
-
-
-class TaskMove(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    status: TaskStatus
-    position: int = Field(default=0, ge=0)
 
 
 class TaskResponse(BaseModel):
@@ -147,7 +138,6 @@ class TaskResponse(BaseModel):
     creator_id: uuid.UUID
     assignee: Optional[UserSummary] = None
     creator: UserSummary
-    labels: list[LabelResponse] = []
     checklist_items: list[ChecklistItemResponse] = []
     checklist_total: int = 0
     checklist_done: int = 0
@@ -172,3 +162,11 @@ class DashboardSummaryResponse(BaseModel):
     tasks_by_priority: dict[str, int]
     my_tasks: list[TaskResponse]
     recent_projects: list[ProjectSummaryResponse]
+
+
+class ProjectOverviewResponse(BaseModel):
+    project: ProjectSummaryResponse
+    tasks_by_status: dict[str, int]
+    tasks_by_priority: dict[str, int]
+    upcoming_tasks: list[TaskResponse]
+    recent_completed_tasks: list[TaskResponse] = []

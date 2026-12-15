@@ -1,25 +1,38 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react'
 import { Menu } from 'lucide-react'
 import { api, getToken, setToken, setUnauthorizedHandler } from './api'
 import AuthView from './components/AuthView'
-import AddUserModal from './components/AddUserModal'
-import AdminTasksView from './components/AdminTasksView'
-import AdminUsersView from './components/AdminUsersView'
 import ConfirmModal from './components/ConfirmModal'
 import Cube3D from './components/Cube3D'
-import MyTasksView from './components/MyTasksView'
-import OverviewView from './components/OverviewView'
-import ProjectModal from './components/ProjectModal'
-import ProjectWorkspace from './components/ProjectWorkspace'
 import Sidebar from './components/Sidebar'
-import TaskDrawer from './components/TaskDrawer'
 import ToastContainer from './components/ToastContainer'
+
+const loadOverviewView = () => import('./components/OverviewView')
+const OverviewView = lazy(loadOverviewView)
+const MyTasksView = lazy(() => import('./components/MyTasksView'))
+const NotepadView = lazy(() => import('./components/NotepadView'))
+const ProjectWorkspace = lazy(() => import('./components/ProjectWorkspace'))
+const AdminUsersView = lazy(() => import('./components/AdminUsersView'))
+const AdminTasksView = lazy(() => import('./components/AdminTasksView'))
+const TaskDrawer = lazy(() => import('./components/TaskDrawer'))
+const ProjectModal = lazy(() => import('./components/ProjectModal'))
+const AddUserModal = lazy(() => import('./components/AddUserModal'))
+
+const PROJECTS_PAGE_SIZE = 24
+
+function PageFallback() {
+  return <div className="loading-box">Loading...</div>
+}
 
 export default function App() {
   const [user, setUser] = useState(null)
   const [booting, setBooting] = useState(Boolean(getToken()))
   const [projects, setProjects] = useState([])
+  const [hasMoreProjects, setHasMoreProjects] = useState(false)
+  const [loadingMoreProjects, setLoadingMoreProjects] = useState(false)
+  const [projectById, setProjectById] = useState({})
   const [companyUsers, setCompanyUsers] = useState([])
+  const [usersLoaded, setUsersLoaded] = useState(false)
   const [dashboard, setDashboard] = useState(null)
   const [route, setRoute] = useState({ type: 'overview' })
   const [selectedTaskId, setSelectedTaskId] = useState(null)
@@ -65,7 +78,10 @@ export default function App() {
     setToken(null)
     setUser(null)
     setProjects([])
+    setHasMoreProjects(false)
+    setProjectById({})
     setCompanyUsers([])
+    setUsersLoaded(false)
     setDashboard(null)
     setSelectedTaskId(null)
     setRoute({ type: 'overview' })
@@ -76,27 +92,43 @@ export default function App() {
   }, [handleLogout])
 
   const loadWorkspaceData = useCallback(async () => {
-    const [projList, dashData, usersList] = await Promise.all([
-      api.listProjects(),
+    const [projList, dashData] = await Promise.all([
+      api.listProjects({ limit: PROJECTS_PAGE_SIZE, offset: 0 }),
       api.getDashboard(),
-      api.searchUsers(''),
     ])
     setProjects(projList)
+    setHasMoreProjects(projList.length === PROJECTS_PAGE_SIZE)
     setDashboard(dashData)
-    setCompanyUsers(usersList)
     return projList
   }, [])
+
+  const ensureCompanyUsers = useCallback(
+    async (force = false) => {
+      if (usersLoaded && !force) return
+      const list = await api.searchUsers('')
+      setCompanyUsers(list)
+      setUsersLoaded(true)
+    },
+    [usersLoaded]
+  )
 
   useEffect(() => {
     const token = getToken()
     if (!token) return
     let cancelled = false
     async function init() {
+      loadOverviewView()
       try {
-        const me = await api.getMe()
+        const [me, projList, dashData] = await Promise.all([
+          api.getMe(),
+          api.listProjects({ limit: PROJECTS_PAGE_SIZE, offset: 0 }),
+          api.getDashboard(),
+        ])
         if (cancelled) return
         setUser(me)
-        await loadWorkspaceData()
+        setProjects(projList)
+        setHasMoreProjects(projList.length === PROJECTS_PAGE_SIZE)
+        setDashboard(dashData)
       } catch {
         if (!cancelled) handleLogout()
       } finally {
@@ -107,42 +139,96 @@ export default function App() {
     return () => {
       cancelled = true
     }
-  }, [handleLogout, loadWorkspaceData])
+  }, [handleLogout])
 
   async function handleAuthSuccess(token) {
     setToken(token)
     setBooting(true)
+    loadOverviewView()
     try {
-      const me = await api.getMe()
+      const [me, projList, dashData] = await Promise.all([
+        api.getMe(),
+        api.listProjects({ limit: PROJECTS_PAGE_SIZE, offset: 0 }),
+        api.getDashboard(),
+      ])
       setUser(me)
-      await loadWorkspaceData()
+      setProjects(projList)
+      setHasMoreProjects(projList.length === PROJECTS_PAGE_SIZE)
+      setDashboard(dashData)
     } finally {
       setBooting(false)
     }
   }
 
-  async function refreshAll(leftCurrentProject = false) {
-    const list = await loadWorkspaceData()
-    setRefreshSignal((n) => n + 1)
-    if (leftCurrentProject) {
-      setRoute({ type: 'overview' })
-      return
+  async function handleLoadMoreProjects() {
+    setLoadingMoreProjects(true)
+    try {
+      const next = await api.listProjects({
+        limit: PROJECTS_PAGE_SIZE,
+        offset: projects.length,
+      })
+      setProjects((prev) => {
+        const seen = new Set(prev.map((p) => p.id))
+        return [...prev, ...next.filter((p) => !seen.has(p.id))]
+      })
+      setHasMoreProjects(next.length === PROJECTS_PAGE_SIZE)
+    } finally {
+      setLoadingMoreProjects(false)
     }
-    if (route.type === 'project' && !list.some((p) => p.id === route.projectId)) {
-      setRoute({ type: 'overview' })
+  }
+
+  const refreshProject = useCallback(async (projectId) => {
+    if (!projectId) return null
+    try {
+      const updated = await api.getProject(projectId)
+      setProjects((prev) =>
+        prev.some((p) => p.id === updated.id)
+          ? prev.map((p) => (p.id === updated.id ? updated : p))
+          : prev
+      )
+      setProjectById((prev) => ({ ...prev, [updated.id]: updated }))
+      return updated
+    } catch {
+      return null
+    }
+  }, [])
+
+  const refreshDashboard = useCallback(async () => {
+    const dashData = await api.getDashboard()
+    setDashboard(dashData)
+    return dashData
+  }, [])
+
+  const syncProjectAndDashboard = useCallback(
+    async (projectId) => {
+      await Promise.all([
+        projectId ? refreshProject(projectId) : Promise.resolve(null),
+        refreshDashboard(),
+      ])
+    },
+    [refreshProject, refreshDashboard]
+  )
+
+  async function handleTaskMutated(task) {
+    await syncProjectAndDashboard(task?.project_id)
+    if (route.type !== 'overview') {
+      setRefreshSignal((n) => n + 1)
     }
   }
 
   async function handleSaveProject(payload) {
     if (projectModalState?.project) {
-      await api.updateProject(projectModalState.project.id, payload)
-      await refreshAll()
+      const pid = projectModalState.project.id
+      await api.updateProject(pid, payload)
+      await Promise.all([refreshProject(pid), refreshDashboard()])
       notify(`Updated "${payload.name}"`)
     } else {
       const created = await api.createProject(payload)
-      await refreshAll()
-      setRoute({ type: 'project', projectId: created.id })
-      notify(`Created project "${created.name}"`)
+      const fresh = await api.getProject(created.id)
+      setProjectById((prev) => ({ ...prev, [fresh.id]: fresh }))
+      await loadWorkspaceData()
+      setRoute({ type: 'project', projectId: fresh.id })
+      notify(`Created project "${fresh.name}"`)
     }
   }
 
@@ -153,27 +239,74 @@ export default function App() {
       confirmLabel: 'Delete Project',
       danger: true,
     })
-    if (!ok) return
+    if (!ok) return false
     await api.deleteProject(project.id)
     setSelectedTaskId(null)
-    await refreshAll(true)
+    setProjectById((prev) => {
+      const next = { ...prev }
+      delete next[project.id]
+      return next
+    })
+    await loadWorkspaceData()
+    setRoute({ type: 'overview' })
     notify(`Deleted project "${project.name}"`, 'info')
+    return true
   }
 
   const activeProject = useMemo(() => {
     if (route.type !== 'project') return null
-    return projects.find((p) => p.id === route.projectId) || null
-  }, [projects, route])
-
-  const drawerProject = useMemo(() => {
-    if (activeProject) return activeProject
-    if (!selectedTaskId || !dashboard) return null
-    const task = dashboard.my_tasks.find((t) => t.id === selectedTaskId)
-    if (!task) return null
-    return projects.find((p) => p.id === task.project_id) || null
-  }, [activeProject, selectedTaskId, dashboard, projects])
+    return (
+      projects.find((p) => p.id === route.projectId) ||
+      projectById[route.projectId] ||
+      null
+    )
+  }, [projects, projectById, route])
 
   const isAdmin = user?.role === 'admin'
+
+  useEffect(() => {
+    if (!user || route.type !== 'project' || !route.projectId) return
+    if (
+      projects.some((p) => p.id === route.projectId) ||
+      projectById[route.projectId]
+    ) {
+      return
+    }
+    let cancelled = false
+    api
+      .getProject(route.projectId)
+      .then((proj) => {
+        if (!cancelled) {
+          setProjectById((prev) => ({ ...prev, [proj.id]: proj }))
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setRoute({ type: 'overview' })
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [user, route, projects, projectById])
+
+  useEffect(() => {
+    if (!isAdmin || usersLoaded) return
+    if (route.type !== 'admin-tasks' && route.type !== 'project' && !selectedTaskId) {
+      return
+    }
+    let cancelled = false
+    api
+      .searchUsers('')
+      .then((list) => {
+        if (!cancelled) {
+          setCompanyUsers(list)
+          setUsersLoaded(true)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [isAdmin, usersLoaded, route.type, selectedTaskId])
 
   if (booting) {
     return (
@@ -198,6 +331,10 @@ export default function App() {
       <Sidebar
         user={user}
         projects={projects}
+        totalProjects={dashboard?.total_projects ?? projects.length}
+        hasMoreProjects={hasMoreProjects}
+        loadingMoreProjects={loadingMoreProjects}
+        onLoadMoreProjects={handleLoadMoreProjects}
         activeRoute={route}
         onNavigate={(nextRoute) => {
           setRoute(nextRoute)
@@ -230,104 +367,124 @@ export default function App() {
               ? activeProject.name
               : route.type === 'my-tasks'
                 ? 'My Tasks'
-                : route.type === 'admin-users'
-                  ? 'Team & Users'
-                  : route.type === 'admin-tasks'
-                    ? 'All Tasks'
-                    : 'Overview'}
+                : route.type === 'notes'
+                  ? 'Notepad'
+                  : route.type === 'admin-users'
+                    ? 'Team & Users'
+                    : route.type === 'admin-tasks'
+                      ? 'All Tasks'
+                      : 'Overview'}
           </span>
         </div>
 
-        {isAdmin && route.type === 'admin-users' ? (
-          <AdminUsersView
-            currentUser={user}
-            refreshSignal={refreshSignal}
-            onAddUser={() => setAddUserOpen(true)}
-            onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
-            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-            onWorkspaceChanged={refreshAll}
-            onNotify={notify}
-            onConfirm={requestConfirm}
-          />
-        ) : isAdmin && route.type === 'admin-tasks' ? (
-          <AdminTasksView
-            projects={projects}
-            companyUsers={companyUsers}
-            refreshSignal={refreshSignal}
-            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-            onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
-            onWorkspaceChanged={refreshAll}
-            onNotify={notify}
-          />
-        ) : route.type === 'project' && activeProject ? (
-          <ProjectWorkspace
-            project={activeProject}
-            companyUsers={companyUsers}
-            currentUser={user}
-            refreshSignal={refreshSignal}
-            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-            onEditProject={() => setProjectModalState({ project: activeProject })}
-            onDeleteProject={() => handleDeleteProject(activeProject)}
-            onAddUser={() => setAddUserOpen(true)}
-            onProjectsChanged={refreshAll}
-            onNotify={notify}
-            onConfirm={requestConfirm}
-          />
-        ) : route.type === 'my-tasks' ? (
-          <MyTasksView
-            isAdmin={isAdmin}
-            refreshSignal={refreshSignal}
-            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-            onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
-            onChanged={refreshAll}
-            onNotify={notify}
-          />
-        ) : (
-          <OverviewView
-            dashboard={dashboard}
-            projects={projects}
-            isAdmin={isAdmin}
-            onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
-            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
-            onNewProject={() => setProjectModalState({})}
-          />
-        )}
+        <Suspense fallback={<PageFallback />}>
+          {isAdmin && route.type === 'admin-users' ? (
+            <AdminUsersView
+              currentUser={user}
+              refreshSignal={refreshSignal}
+              onAddUser={() => setAddUserOpen(true)}
+              onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
+              onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+              onProjectChanged={syncProjectAndDashboard}
+              onUsersChanged={() => ensureCompanyUsers(true)}
+              onNotify={notify}
+              onConfirm={requestConfirm}
+            />
+          ) : isAdmin && route.type === 'admin-tasks' ? (
+            <AdminTasksView
+              currentUser={user}
+              companyUsers={companyUsers}
+              refreshSignal={refreshSignal}
+              onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+              onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
+              onProjectChanged={syncProjectAndDashboard}
+              onNotify={notify}
+            />
+          ) : route.type === 'project' ? (
+            activeProject ? (
+              <ProjectWorkspace
+                key={activeProject.id}
+                project={activeProject}
+                companyUsers={companyUsers}
+                currentUser={user}
+                refreshSignal={refreshSignal}
+                onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+                onEditProject={() => setProjectModalState({ project: activeProject })}
+                onRefreshProject={syncProjectAndDashboard}
+                onNotify={notify}
+              />
+            ) : (
+              <div className="loading-box">Loading project...</div>
+            )
+          ) : route.type === 'my-tasks' ? (
+            <MyTasksView
+              isAdmin={isAdmin}
+              refreshSignal={refreshSignal}
+              onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+              onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
+              onProjectChanged={syncProjectAndDashboard}
+              onNotify={notify}
+            />
+          ) : route.type === 'notes' ? (
+            <NotepadView onNotify={notify} onConfirm={requestConfirm} />
+          ) : (
+            <OverviewView
+              dashboard={dashboard}
+              projects={projects}
+              totalProjects={dashboard?.total_projects ?? projects.length}
+              hasMoreProjects={hasMoreProjects}
+              loadingMoreProjects={loadingMoreProjects}
+              onLoadMoreProjects={handleLoadMoreProjects}
+              isAdmin={isAdmin}
+              onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
+              onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+              onNewProject={() => setProjectModalState({})}
+            />
+          )}
+        </Suspense>
       </main>
 
-      {selectedTaskId && (
-        <TaskDrawer
-          taskId={selectedTaskId}
-          companyUsers={companyUsers}
-          projectMembers={drawerProject?.members || []}
-          projectLabels={drawerProject?.labels || []}
-          currentUser={user}
-          canEdit={drawerProject ? drawerProject.my_role !== 'viewer' : true}
-          onClose={() => setSelectedTaskId(null)}
-          onChanged={refreshAll}
-          onNotify={notify}
-          onConfirm={requestConfirm}
-        />
-      )}
+      <Suspense fallback={null}>
+        {selectedTaskId && (
+          <TaskDrawer
+            taskId={selectedTaskId}
+            companyUsers={companyUsers}
+            currentUser={user}
+            onClose={() => setSelectedTaskId(null)}
+            onChanged={handleTaskMutated}
+            onNotify={notify}
+            onConfirm={requestConfirm}
+          />
+        )}
 
-      {isAdmin && projectModalState && (
-        <ProjectModal
-          project={projectModalState.project}
-          onClose={() => setProjectModalState(null)}
-          onSave={handleSaveProject}
-        />
-      )}
-
-      {isAdmin && addUserOpen && (
-        <AddUserModal
-          onClose={() => setAddUserOpen(false)}
-          onCreated={(created) => {
-            loadWorkspaceData()
-            if (created?.email) {
-              notify(`Account created for ${created.email}`)
+        {isAdmin && projectModalState && (
+          <ProjectModal
+            project={projectModalState.project}
+            onClose={() => setProjectModalState(null)}
+            onSave={handleSaveProject}
+            onDelete={
+              projectModalState.project
+                ? () => handleDeleteProject(projectModalState.project)
+                : null
             }
-          }}
-        />
-      )}
+          />
+        )}
+
+        {isAdmin && addUserOpen && (
+          <AddUserModal
+            onClose={() => setAddUserOpen(false)}
+            onCreated={(created) => {
+              ensureCompanyUsers(true)
+              if (route.type === 'admin-users') {
+                setRefreshSignal((n) => n + 1)
+              }
+              if (created?.email) {
+                notify(`Account created for ${created.email}`)
+              }
+            }}
+          />
+        )}
+      </Suspense>
 
       {confirmState && (
         <ConfirmModal

@@ -8,6 +8,7 @@ from sqlalchemy import (
     DateTime,
     Enum,
     ForeignKey,
+    Index,
     Integer,
     String,
     Text,
@@ -24,25 +25,14 @@ def _utcnow() -> datetime:
     return datetime.now(tz=timezone.utc)
 
 
-class TaskLabel(Base):
-    __tablename__ = "task_labels"
-
-    task_id = Column(
-        Uuid(as_uuid=True),
-        ForeignKey("tasks.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-    label_id = Column(
-        Uuid(as_uuid=True),
-        ForeignKey("labels.id", ondelete="CASCADE"),
-        primary_key=True,
-    )
-
-
 class Task(Base):
     __tablename__ = "tasks"
     __table_args__ = (
         UniqueConstraint("project_id", "task_number", name="uq_project_task_number"),
+        Index("ix_tasks_project_status_due", "project_id", "status", "due_date"),
+        Index("ix_tasks_project_pos_created", "project_id", "position", "created_at"),
+        Index("ix_tasks_assignee_status_due", "assignee_id", "status", "due_date"),
+        Index("ix_tasks_completed_due_updated", "completed_at", "due_date", "updated_at"),
     )
 
     id = Column(Uuid(as_uuid=True), primary_key=True, default=uuid.uuid4)
@@ -92,12 +82,6 @@ class Task(Base):
     project = relationship("Project", back_populates="tasks")
     assignee = relationship("User", foreign_keys=[assignee_id])
     creator = relationship("User", foreign_keys=[creator_id])
-    labels = relationship(
-        "Label",
-        secondary="task_labels",
-        back_populates="tasks",
-        passive_deletes=True,
-    )
     checklist_items = relationship(
         "TaskChecklistItem",
         back_populates="task",

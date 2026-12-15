@@ -1,23 +1,39 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  AlertTriangle,
   ArrowLeft,
+  Award,
   CheckCircle2,
   ChevronRight,
+  Clock,
   FolderKanban,
   Search,
   Trash2,
+  TrendingUp,
   UserPlus,
   Users,
 } from 'lucide-react'
 import { api } from '../api'
 import {
+  TASK_PRIORITIES,
+  TASK_STATUSES,
   formatShortDate,
   formatTimestamp,
   getPriorityMeta,
   getStatusMeta,
   isOverdue,
 } from '../constants'
+import { useDebouncedValue } from '../useDebouncedValue'
 import Avatar from './Avatar'
+
+const PAGE_SIZE = 30
+
+function formatDurationHours(hours) {
+  if (hours == null) return '—'
+  if (hours < 1) return `${Math.max(1, Math.round(hours * 60))}m`
+  if (hours < 48) return `${hours.toFixed(1)}h`
+  return `${(hours / 24).toFixed(1)}d`
+}
 
 export default function AdminUsersView({
   currentUser,
@@ -25,29 +41,43 @@ export default function AdminUsersView({
   onAddUser,
   onSelectProject,
   onSelectTask,
-  onWorkspaceChanged,
+  onProjectChanged,
+  onUsersChanged,
   onNotify,
   onConfirm,
 }) {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
+  const [hasMore, setHasMore] = useState(false)
   const [selectedUserId, setSelectedUserId] = useState(null)
   const [userDetail, setUserDetail] = useState(null)
   const [detailLoading, setDetailLoading] = useState(false)
+  const [loadingMoreUserTasks, setLoadingMoreUserTasks] = useState(false)
+  const [completingTaskId, setCompletingTaskId] = useState(null)
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
+  const debouncedQ = useDebouncedValue(q, 250)
   const [roleFilter, setRoleFilter] = useState('')
 
-  const fetchUsers = useCallback(async () => {
-    return api.adminListUsers({ q: q.trim() || undefined })
-  }, [q])
+  const fetchUsers = useCallback(
+    async (offset = 0) => {
+      return api.adminListUsers({
+        q: debouncedQ.trim() || undefined,
+        limit: PAGE_SIZE,
+        offset,
+      })
+    },
+    [debouncedQ]
+  )
 
   useEffect(() => {
     let cancelled = false
-    fetchUsers()
+    fetchUsers(0)
       .then((data) => {
         if (!cancelled) {
           setUsers(data)
+          setHasMore(data.length === PAGE_SIZE)
           setError('')
         }
       })
@@ -66,7 +96,7 @@ export default function AdminUsersView({
     if (!selectedUserId) return
     let cancelled = false
     api
-      .adminGetUser(selectedUserId)
+      .adminGetUser(selectedUserId, { task_limit: PAGE_SIZE, task_offset: 0 })
       .then((data) => {
         if (!cancelled) {
           setUserDetail(data)
@@ -92,18 +122,25 @@ export default function AdminUsersView({
   }
 
   async function handleCompleteTask(task) {
+    setCompletingTaskId(task.id)
     setError('')
     try {
       await api.completeTask(task.id)
       if (selectedUserId) {
-        const detail = await api.adminGetUser(selectedUserId)
+        const limit = Math.min(100, Math.max(PAGE_SIZE, userDetail?.tasks?.length || PAGE_SIZE))
+        const detail = await api.adminGetUser(selectedUserId, {
+          task_limit: limit,
+          task_offset: 0,
+        })
         setUserDetail(detail)
       }
-      onWorkspaceChanged?.()
+      onProjectChanged?.(task.project_id)
       onNotify?.(`Completed ${task.task_key}`)
     } catch (err) {
       setError(err.message || 'Could not complete task')
       onNotify?.(err.message || 'Could not complete task', 'error')
+    } finally {
+      setCompletingTaskId(null)
     }
   }
 
@@ -122,13 +159,53 @@ export default function AdminUsersView({
         setSelectedUserId(null)
         setUserDetail(null)
       }
-      const data = await fetchUsers()
+      const data = await fetchUsers(0)
       setUsers(data)
-      onWorkspaceChanged?.()
+      setHasMore(data.length === PAGE_SIZE)
+      onUsersChanged?.()
       onNotify?.(`Removed ${targetUser.name}`, 'info')
     } catch (err) {
       setError(err.message || 'Could not remove user')
       onNotify?.(err.message || 'Could not remove user', 'error')
+    }
+  }
+
+  async function handleLoadMoreUsers() {
+    setLoadingMore(true)
+    try {
+      const next = await fetchUsers(users.length)
+      setUsers((prev) => {
+        const seen = new Set(prev.map((u) => u.id))
+        return [...prev, ...next.filter((u) => !seen.has(u.id))]
+      })
+      setHasMore(next.length === PAGE_SIZE)
+    } catch (err) {
+      setError(err.message || 'Could not load more users')
+    } finally {
+      setLoadingMore(false)
+    }
+  }
+
+  async function handleLoadMoreUserTasks() {
+    if (!selectedUserId || !userDetail) return
+    setLoadingMoreUserTasks(true)
+    try {
+      const next = await api.adminGetUser(selectedUserId, {
+        task_limit: PAGE_SIZE,
+        task_offset: userDetail.tasks.length,
+      })
+      setUserDetail((prev) => {
+        if (!prev) return next
+        const seen = new Set(prev.tasks.map((t) => t.id))
+        return {
+          ...next,
+          tasks: [...prev.tasks, ...next.tasks.filter((t) => !seen.has(t.id))],
+        }
+      })
+    } catch (err) {
+      setError(err.message || 'Could not load more user tasks')
+    } finally {
+      setLoadingMoreUserTasks(false)
     }
   }
 
@@ -137,6 +214,24 @@ export default function AdminUsersView({
     : users
 
   if (selectedUserId) {
+    const analytics = userDetail?.analytics || {}
+    const totalTasks = userDetail?.total_task_count || 0
+    const statusMap = analytics.tasks_by_status || {}
+    const priorityMap = analytics.tasks_by_priority || {}
+    const teamPerformance = userDetail?.team_performance || []
+    const activeTeam = teamPerformance.filter((m) => m.total_task_count > 0)
+    const teamAvgCompletion =
+      activeTeam.length > 0
+        ? (
+            activeTeam.reduce((acc, m) => acc + (m.completion_rate || 0), 0) /
+            activeTeam.length
+          ).toFixed(1)
+        : '0.0'
+    const completionDelta =
+      userDetail && activeTeam.length > 0
+        ? (analytics.completion_rate - Number(teamAvgCompletion)).toFixed(1)
+        : null
+
     return (
       <div className="page-container">
         <div className="page-header">
@@ -175,9 +270,9 @@ export default function AdminUsersView({
         {error && <div className="alert-error">{error}</div>}
 
         {detailLoading && !userDetail ? (
-          <div className="loading-box">Loading user details...</div>
+          <div className="loading-box">Loading user analytics...</div>
         ) : userDetail ? (
-          <div className="admin-users-list">
+          <div className="user-detail-stack">
             <section className="panel admin-user-card">
               <div className="admin-user-header">
                 <div className="member-info">
@@ -203,6 +298,7 @@ export default function AdminUsersView({
                 </div>
 
                 <div className="admin-user-stats">
+                  <span className="stat-pill">Total: {totalTasks}</span>
                   <span className="stat-pill">Open: {userDetail.open_task_count}</span>
                   <span className="stat-pill done">
                     Completed: {userDetail.completed_task_count}
@@ -214,7 +310,248 @@ export default function AdminUsersView({
                   )}
                 </div>
               </div>
+            </section>
 
+            <div className="kpi-grid kpi-grid-5">
+              <div className="kpi-card">
+                <div className="kpi-icon kpi-green">
+                  <CheckCircle2 size={18} />
+                </div>
+                <div>
+                  <div className="kpi-value">{analytics.completion_rate ?? 0}%</div>
+                  <div className="kpi-label">
+                    Completion ({userDetail.completed_task_count}/{totalTasks})
+                  </div>
+                </div>
+              </div>
+
+              <div className="kpi-card">
+                <div className="kpi-icon kpi-indigo">
+                  <Award size={18} />
+                </div>
+                <div>
+                  <div className="kpi-value">
+                    {analytics.on_time_rate != null ? `${analytics.on_time_rate}%` : '—'}
+                  </div>
+                  <div className="kpi-label">
+                    On-Time ({analytics.on_time_count ?? 0} on-time ·{' '}
+                    {analytics.late_count ?? 0} late)
+                  </div>
+                </div>
+              </div>
+
+              <div className="kpi-card">
+                <div className="kpi-icon kpi-sky">
+                  <Clock size={18} />
+                </div>
+                <div>
+                  <div className="kpi-value">{userDetail.open_task_count}</div>
+                  <div className="kpi-label">
+                    Open ({analytics.due_soon_count ?? 0} due in 7d)
+                  </div>
+                </div>
+              </div>
+
+              <div className="kpi-card">
+                <div className="kpi-icon kpi-red">
+                  <AlertTriangle size={18} />
+                </div>
+                <div>
+                  <div className="kpi-value">{userDetail.overdue_task_count}</div>
+                  <div className="kpi-label">Overdue Tasks</div>
+                </div>
+              </div>
+
+              <div className="kpi-card">
+                <div className="kpi-icon kpi-amber">
+                  <TrendingUp size={18} />
+                </div>
+                <div>
+                  <div className="kpi-value">
+                    {formatDurationHours(analytics.avg_completion_hours)}
+                  </div>
+                  <div className="kpi-label">
+                    Avg Cycle · {analytics.completed_last_30d ?? 0} done (30d)
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="overview-grid">
+              <section className="panel">
+                <div className="panel-header">
+                  <h2>Task Status Breakdown</h2>
+                  <span className="muted-sm">
+                    {analytics.completed_last_7d ?? 0} completed in 7d
+                  </span>
+                </div>
+                <div className="breakdown-list">
+                  {TASK_STATUSES.map((st) => {
+                    const count = statusMap[st.id] || 0
+                    const barPct = totalTasks > 0 ? Math.round((count / totalTasks) * 100) : 0
+                    return (
+                      <div key={st.id} className="breakdown-row">
+                        <div className="breakdown-label">
+                          <span className="col-dot" style={{ backgroundColor: st.color }} />
+                          <span>{st.label}</span>
+                        </div>
+                        <div className="progress-track">
+                          <div
+                            className="progress-fill"
+                            style={{ width: `${barPct}%`, backgroundColor: st.color }}
+                          />
+                        </div>
+                        <span className="breakdown-count">{count}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+
+              <section className="panel">
+                <div className="panel-header">
+                  <h2>Priority Distribution</h2>
+                  <span className="muted-sm">{userDetail.projects.length} projects</span>
+                </div>
+                <div className="breakdown-list">
+                  {TASK_PRIORITIES.map((pri) => {
+                    const count = priorityMap[pri.id] || 0
+                    const barPct = totalTasks > 0 ? Math.round((count / totalTasks) * 100) : 0
+                    return (
+                      <div key={pri.id} className="breakdown-row">
+                        <div className="breakdown-label">
+                          <span className="col-dot" style={{ backgroundColor: pri.color }} />
+                          <span>{pri.label}</span>
+                        </div>
+                        <div className="progress-track">
+                          <div
+                            className="progress-fill"
+                            style={{ width: `${barPct}%`, backgroundColor: pri.color }}
+                          />
+                        </div>
+                        <span className="breakdown-count">{count}</span>
+                      </div>
+                    )
+                  })}
+                </div>
+              </section>
+            </div>
+
+            <section className="panel">
+              <div className="panel-header panel-header-wrap">
+                <div>
+                  <h2>Performance of Everyone ({teamPerformance.length})</h2>
+                  <p className="muted-sm no-margin">
+                    Company-wide completion, delivery speed, and active load comparison. Click a
+                    teammate to inspect their analytics.
+                  </p>
+                </div>
+                <div className="panel-header-pills">
+                  <span className="stat-pill">Team Avg: {teamAvgCompletion}%</span>
+                  {completionDelta !== null && (
+                    <span
+                      className={`stat-pill ${
+                        Number(completionDelta) >= 0 ? 'done' : 'overdue'
+                      }`}
+                    >
+                      {userDetail.name}: {Number(completionDelta) >= 0 ? '+' : ''}
+                      {completionDelta}% vs avg
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="table-wrap">
+                <table className="task-table compact-table">
+                  <thead>
+                    <tr>
+                      <th>Member</th>
+                      <th>Projects</th>
+                      <th>Open</th>
+                      <th>Done</th>
+                      <th>Overdue</th>
+                      <th>Last 30d</th>
+                      <th>Avg Speed</th>
+                      <th>On-Time</th>
+                      <th>Completion Rate</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {teamPerformance.map((member) => {
+                      const isTarget = member.id === userDetail.id
+                      return (
+                        <tr
+                          key={member.id}
+                          className={`clickable-row ${isTarget ? 'perf-row-active' : ''}`}
+                          onClick={() => {
+                            if (!isTarget) handleOpenUser(member.id)
+                          }}
+                        >
+                          <td>
+                            <div className="member-info">
+                              <Avatar user={member} size={26} />
+                              <div>
+                                <div className="admin-user-title-row">
+                                  <strong>{member.name}</strong>
+                                  <span
+                                    className={`role-badge ${
+                                      member.role === 'admin' ? 'owner' : ''
+                                    }`}
+                                  >
+                                    {member.role}
+                                  </span>
+                                  {isTarget && <span className="perf-you-pill">Viewing</span>}
+                                </div>
+                              </div>
+                            </div>
+                          </td>
+                          <td>{member.project_count}</td>
+                          <td>{member.open_task_count}</td>
+                          <td>{member.completed_task_count}</td>
+                          <td>
+                            {member.overdue_task_count > 0 ? (
+                              <span className="due-chip overdue">
+                                {member.overdue_task_count}
+                              </span>
+                            ) : (
+                              <span className="muted-sm">0</span>
+                            )}
+                          </td>
+                          <td>{member.completed_last_30d}</td>
+                          <td className="muted-sm">
+                            {formatDurationHours(member.avg_completion_hours)}
+                          </td>
+                          <td className="muted-sm">
+                            {member.on_time_rate != null ? `${member.on_time_rate}%` : '—'}
+                          </td>
+                          <td>
+                            <div className="perf-rate-cell">
+                              <div className="progress-track">
+                                <div
+                                  className="progress-fill"
+                                  style={{
+                                    width: `${Math.min(100, member.completion_rate || 0)}%`,
+                                    backgroundColor:
+                                      member.completion_rate >= 70
+                                        ? '#10b981'
+                                        : member.completion_rate >= 40
+                                          ? '#f59e0b'
+                                          : '#6366f1',
+                                  }}
+                                />
+                              </div>
+                              <span className="perf-rate-pct">{member.completion_rate}%</span>
+                            </div>
+                          </td>
+                        </tr>
+                      )
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <section className="panel admin-user-card">
               <div className="admin-user-section">
                 <div className="drawer-section-title">
                   <FolderKanban size={13} />
@@ -249,7 +586,9 @@ export default function AdminUsersView({
 
               <div className="admin-user-section">
                 <div className="drawer-section-title">
-                  <span>Assigned Tasks ({userDetail.tasks.length})</span>
+                  <span>
+                    Assigned Tasks ({userDetail.tasks.length} of {userDetail.total_task_count})
+                  </span>
                 </div>
                 {userDetail.tasks.length === 0 ? (
                   <p className="muted-sm">No tasks assigned to this user.</p>
@@ -321,17 +660,22 @@ export default function AdminUsersView({
                                 )}
                               </td>
                               <td>
-                                {!done ? (
+                                {!done && task.assignee_id === currentUser.id ? (
                                   <button
                                     type="button"
                                     className="btn-secondary btn-sm complete-btn"
+                                    disabled={completingTaskId === task.id}
                                     onClick={() => handleCompleteTask(task)}
                                   >
                                     <CheckCircle2 size={13} />
-                                    <span>Complete</span>
+                                    <span>
+                                      {completingTaskId === task.id ? 'Completing...' : 'Complete'}
+                                    </span>
                                   </button>
-                                ) : (
+                                ) : done ? (
                                   <span className="muted-sm">Done</span>
+                                ) : (
+                                  <span className="muted-sm">Assignee only</span>
                                 )}
                               </td>
                             </tr>
@@ -339,6 +683,18 @@ export default function AdminUsersView({
                         })}
                       </tbody>
                     </table>
+                  </div>
+                )}
+                {userDetail.tasks.length < userDetail.total_task_count && (
+                  <div className="load-more-row">
+                    <button
+                      type="button"
+                      className="btn-secondary"
+                      disabled={loadingMoreUserTasks}
+                      onClick={handleLoadMoreUserTasks}
+                    >
+                      {loadingMoreUserTasks ? 'Loading...' : 'Load more tasks'}
+                    </button>
                   </div>
                 )}
               </div>
@@ -402,51 +758,96 @@ export default function AdminUsersView({
                   <th>Name</th>
                   <th>Email</th>
                   <th>Role</th>
-                  <th>Joined</th>
-                  <th>Actions</th>
+                  <th>Projects</th>
+                  <th>Open / Done</th>
+                  <th>Overdue</th>
+                  <th>Completion</th>
+                  <th>On-Time</th>
+                  <th />
                 </tr>
               </thead>
               <tbody>
                 {visibleUsers.map((u) => (
-                  <tr key={u.id} className="user-dir-row">
+                  <tr
+                    key={u.id}
+                    className="clickable-row"
+                    onClick={() => handleOpenUser(u.id)}
+                  >
                     <td>
                       <button
                         type="button"
                         className="user-dir-link"
-                        onClick={() => handleOpenUser(u.id)}
+                        onClick={(e) => {
+                          e.stopPropagation()
+                          handleOpenUser(u.id)
+                        }}
                       >
                         <Avatar user={u} size={30} />
                         <span>{u.name}</span>
                         {u.id === currentUser.id && <span className="muted-sm">(you)</span>}
                       </button>
                     </td>
-                    <td>
-                      <span className="muted-sm">{u.email}</span>
-                    </td>
+                    <td className="muted-sm">{u.email}</td>
                     <td>
                       <span className={`role-badge ${u.role === 'admin' ? 'owner' : ''}`}>
                         {u.role}
                       </span>
                     </td>
+                    <td>{u.project_count ?? 0}</td>
+                    <td className="muted-sm">
+                      {u.open_task_count ?? 0} / {u.completed_task_count ?? 0}
+                    </td>
                     <td>
-                      <span className="muted-sm">{formatTimestamp(u.created_at)}</span>
+                      {u.overdue_task_count > 0 ? (
+                        <span className="due-chip overdue">{u.overdue_task_count}</span>
+                      ) : (
+                        <span className="muted-sm">0</span>
+                      )}
+                    </td>
+                    <td>
+                      <div className="perf-rate-cell">
+                        <div className="progress-track">
+                          <div
+                            className="progress-fill"
+                            style={{
+                              width: `${Math.min(100, u.completion_rate || 0)}%`,
+                              backgroundColor:
+                                u.completion_rate >= 70
+                                  ? '#10b981'
+                                  : u.completion_rate >= 40
+                                    ? '#f59e0b'
+                                    : '#6366f1',
+                            }}
+                          />
+                        </div>
+                        <span className="perf-rate-pct">{u.completion_rate ?? 0}%</span>
+                      </div>
+                    </td>
+                    <td className="muted-sm">
+                      {u.on_time_rate != null ? `${u.on_time_rate}%` : '—'}
                     </td>
                     <td>
                       <div className="user-dir-actions">
                         <button
                           type="button"
                           className="btn-secondary btn-sm"
-                          onClick={() => handleOpenUser(u.id)}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            handleOpenUser(u.id)
+                          }}
                         >
-                          <span>View Details</span>
+                          <span>Details</span>
                           <ChevronRight size={14} />
                         </button>
                         {u.id !== currentUser.id && (
                           <button
                             type="button"
                             className="btn-icon danger xs"
-                            onClick={() => handleRemoveUser(u)}
                             title="Remove user"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              handleRemoveUser(u)
+                            }}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -460,6 +861,19 @@ export default function AdminUsersView({
           </div>
         )}
       </div>
+
+      {hasMore && (
+        <div className="load-more-row">
+          <button
+            type="button"
+            className="btn-secondary"
+            disabled={loadingMore}
+            onClick={handleLoadMoreUsers}
+          >
+            {loadingMore ? 'Loading...' : 'Load more users'}
+          </button>
+        </div>
+      )}
     </div>
   )
 }

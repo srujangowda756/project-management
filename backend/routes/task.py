@@ -3,19 +3,20 @@ from datetime import date, datetime, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
 
 from common_functions.project_helpers import (
+    apply_task_search,
     load_task_with_relations,
     require_project_access,
     serialize_tasks,
+    task_relation_options,
 )
 from core.auth import get_current_user
 from database import get_db
-from model.enum import ProjectRole, Role, TaskPriority, TaskStatus
-from model.project import Label, Project
+from model.enum import Role, TaskPriority, TaskStatus
+from model.project import Project
 from model.task import Task, TaskChecklistItem, TaskComment
 from model.user import User
 from schema.project import UserSummary
@@ -27,7 +28,6 @@ from schema.task import (
     CommentResponse,
     TaskCreate,
     TaskDetailResponse,
-    TaskMove,
     TaskResponse,
     TaskUpdate,
 )
@@ -49,12 +49,10 @@ def _apply_status_transition(task: Task, new_status: TaskStatus) -> None:
     task.status = new_status
 
 
-async def _validate_assignee_and_labels(
+async def _validate_assignee(
     db: AsyncSession,
-    project: Project,
     assignee_id: Optional[uuid.UUID],
-    label_ids: Optional[list[uuid.UUID]],
-) -> Optional[list[Label]]:
+) -> None:
     if assignee_id is not None:
         assignee = (
             await db.execute(select(User.id).where(User.id == assignee_id))
@@ -64,37 +62,40 @@ async def _validate_assignee_and_labels(
                 status_code=400, detail="assignee user not found"
             )
 
-    if label_ids is None:
-        return None
-    if not label_ids:
-        return []
 
-    project_labels = {lbl.id: lbl for lbl in project.labels}
-    resolved: list[Label] = []
-    for lid in dict.fromkeys(label_ids):
-        lbl = project_labels.get(lid)
-        if lbl is None:
-            raise HTTPException(
-                status_code=400, detail="one or more labels do not belong to project"
-            )
-        resolved.append(lbl)
-    return resolved
+def _require_assignee_to_complete(task: Task, user: User) -> None:
+    if task.assignee_id != user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="only the assigned user can complete this task",
+        )
 
 
-async def _load_task_for_member(
+def _assert_task_visible(task: Task, user: User) -> None:
+    if user.role != Role.admin and (
+        task.assignee_id != user.id or task.status == TaskStatus.done
+    ):
+        raise HTTPException(status_code=404, detail="task not found")
+
+
+async def _load_task_with_project(
     db: AsyncSession,
     task_id: uuid.UUID,
     user: User,
-    min_role: ProjectRole = ProjectRole.viewer,
+    include_checklists: bool = False,
     include_comments: bool = False,
-) -> tuple[Task, Project, ProjectRole]:
-    task = await load_task_with_relations(db, task_id, include_comments=include_comments)
+) -> tuple[Task, Project]:
+    task = await load_task_with_relations(
+        db,
+        task_id,
+        include_checklists=include_checklists,
+        include_comments=include_comments,
+    )
     if task is None:
         raise HTTPException(status_code=404, detail="task not found")
-    project, role = await require_project_access(
-        db, task.project_id, user, min_role=min_role
-    )
-    return task, project, role
+    _assert_task_visible(task, user)
+    project = await require_project_access(db, task.project_id)
+    return task, project
 
 
 @route.get("/tasks/my", response_model=list[TaskResponse])
@@ -103,18 +104,14 @@ async def list_my_tasks(
     priority: Optional[TaskPriority] = None,
     overdue: Optional[bool] = None,
     q: Optional[str] = Query(default=None, max_length=120),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
     stmt = (
         select(Task)
-        .options(
-            selectinload(Task.project),
-            selectinload(Task.assignee),
-            selectinload(Task.creator),
-            selectinload(Task.labels),
-            selectinload(Task.checklist_items),
-        )
+        .options(*task_relation_options())
         .where(Task.assignee_id == current_user.id)
     )
     if status is not None:
@@ -130,10 +127,13 @@ async def list_my_tasks(
             Task.status != TaskStatus.done,
         )
     if q and q.strip():
-        pattern = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
+        stmt = apply_task_search(stmt, q, include_project=True)
 
-    stmt = stmt.order_by(Task.due_date.asc().nullslast(), Task.updated_at.desc())
+    stmt = (
+        stmt.order_by(Task.due_date.asc().nullslast(), Task.updated_at.desc())
+        .offset(offset)
+        .limit(limit)
+    )
     tasks = (await db.execute(stmt)).scalars().unique().all()
     return await serialize_tasks(db, list(tasks))
 
@@ -145,37 +145,34 @@ async def list_project_tasks(
     priority: Optional[TaskPriority] = None,
     assignee_id: Optional[uuid.UUID] = None,
     unassigned: bool = False,
-    label_id: Optional[uuid.UUID] = None,
     overdue: bool = False,
     q: Optional[str] = Query(default=None, max_length=120),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await require_project_access(db, project_id, current_user)
+    await require_project_access(db, project_id)
 
     stmt = (
         select(Task)
-        .options(
-            selectinload(Task.project),
-            selectinload(Task.assignee),
-            selectinload(Task.creator),
-            selectinload(Task.labels),
-            selectinload(Task.checklist_items),
-        )
+        .options(*task_relation_options())
         .where(Task.project_id == project_id)
     )
     if status is not None:
         stmt = stmt.where(Task.status == status)
     if current_user.role != Role.admin:
-        stmt = stmt.where(Task.status != TaskStatus.done)
+        stmt = stmt.where(
+            Task.assignee_id == current_user.id,
+            Task.status != TaskStatus.done,
+        )
     if priority is not None:
         stmt = stmt.where(Task.priority == priority)
-    if unassigned:
-        stmt = stmt.where(Task.assignee_id.is_(None))
-    elif assignee_id is not None:
-        stmt = stmt.where(Task.assignee_id == assignee_id)
-    if label_id is not None:
-        stmt = stmt.where(Task.labels.any(Label.id == label_id))
+    if current_user.role == Role.admin:
+        if unassigned:
+            stmt = stmt.where(Task.assignee_id.is_(None))
+        elif assignee_id is not None:
+            stmt = stmt.where(Task.assignee_id == assignee_id)
     if overdue:
         stmt = stmt.where(
             Task.due_date.is_not(None),
@@ -183,10 +180,13 @@ async def list_project_tasks(
             Task.status != TaskStatus.done,
         )
     if q and q.strip():
-        pattern = f"%{q.strip()}%"
-        stmt = stmt.where(or_(Task.title.ilike(pattern), Task.description.ilike(pattern)))
+        stmt = apply_task_search(stmt, q, include_project=True)
 
-    stmt = stmt.order_by(Task.position.asc(), Task.created_at.asc())
+    stmt = (
+        stmt.order_by(Task.position.asc(), Task.created_at.asc())
+        .offset(offset)
+        .limit(limit)
+    )
     tasks = (await db.execute(stmt)).scalars().unique().all()
     return await serialize_tasks(db, list(tasks))
 
@@ -199,12 +199,13 @@ async def create_task(
     db: AsyncSession = Depends(get_db),
 ):
     _require_admin(current_user, "only admins can create tasks")
-    project, _ = await require_project_access(
-        db, project_id, current_user, min_role=ProjectRole.member
-    )
-    resolved_labels = await _validate_assignee_and_labels(
-        db, project, data.assignee_id, data.label_ids
-    )
+    if data.status == TaskStatus.done and data.assignee_id != current_user.id:
+        raise HTTPException(
+            status_code=403,
+            detail="only the assigned user can complete this task",
+        )
+    project = await require_project_access(db, project_id)
+    await _validate_assignee(db, data.assignee_id)
 
     max_pos = (
         await db.execute(
@@ -238,7 +239,6 @@ async def create_task(
         assignee_time=now if data.assignee_id is not None else None,
         completed_at=now if data.status == TaskStatus.done else None,
         creator_id=current_user.id,
-        labels=resolved_labels or [],
     )
     db.add(task)
     await db.commit()
@@ -254,12 +254,10 @@ async def get_task(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, _, _ = await _load_task_for_member(
-        db, task_id, current_user, include_comments=True
+    task, _ = await _load_task_with_project(
+        db, task_id, current_user, include_checklists=True, include_comments=True
     )
-    if task.status == TaskStatus.done and current_user.role != Role.admin:
-        raise HTTPException(status_code=404, detail="task not found")
-    base = (await serialize_tasks(db, [task]))[0]
+    base = (await serialize_tasks(db, [task], include_checklists=True))[0]
     comments = [
         CommentResponse(
             id=c.id,
@@ -282,20 +280,27 @@ async def update_task(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, project, _ = await _load_task_for_member(
-        db, task_id, current_user, min_role=ProjectRole.member
-    )
+    task, project = await _load_task_with_project(db, task_id, current_user)
 
     fields_set = data.model_fields_set
     assignee_changed = "assignee_id" in fields_set and data.assignee_id != task.assignee_id
     if assignee_changed:
         _require_admin(current_user, "only admins can assign tasks")
-    assignee_to_check = data.assignee_id if "assignee_id" in fields_set else None
-    labels_to_check = data.label_ids if "label_ids" in fields_set else None
-
-    resolved_labels = await _validate_assignee_and_labels(
-        db, project, assignee_to_check, labels_to_check
+    effective_assignee_id = (
+        data.assignee_id if "assignee_id" in fields_set else task.assignee_id
     )
+    if (
+        "status" in fields_set
+        and data.status == TaskStatus.done
+        and task.status != TaskStatus.done
+        and effective_assignee_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="only the assigned user can complete this task",
+        )
+    assignee_to_check = data.assignee_id if "assignee_id" in fields_set else None
+    await _validate_assignee(db, assignee_to_check)
 
     for field in ("title", "description", "priority", "position", "due_date", "assignee_id"):
         if field in fields_set:
@@ -308,51 +313,6 @@ async def update_task(
         task.assignee_time = (
             datetime.now(tz=timezone.utc) if data.assignee_id is not None else None
         )
-
-    if resolved_labels is not None:
-        task.labels = resolved_labels
-
-    project.updated_at = datetime.now(tz=timezone.utc)
-    await db.commit()
-
-    loaded = await load_task_with_relations(db, task.id)
-    assert loaded is not None
-    return (await serialize_tasks(db, [loaded]))[0]
-
-
-@route.patch("/tasks/{task_id}/move", response_model=TaskResponse)
-async def move_task(
-    task_id: uuid.UUID,
-    data: TaskMove,
-    current_user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-):
-    task, project, _ = await _load_task_for_member(
-        db, task_id, current_user, min_role=ProjectRole.member
-    )
-
-    siblings = (
-        (
-            await db.execute(
-                select(Task)
-                .where(
-                    Task.project_id == task.project_id,
-                    Task.status == data.status,
-                    Task.id != task.id,
-                )
-                .order_by(Task.position.asc(), Task.created_at.asc())
-            )
-        )
-        .scalars()
-        .all()
-    )
-
-    insert_at = min(data.position, len(siblings))
-    ordered = list(siblings)
-    _apply_status_transition(task, data.status)
-    ordered.insert(insert_at, task)
-    for idx, item in enumerate(ordered):
-        item.position = idx
 
     project.updated_at = datetime.now(tz=timezone.utc)
     await db.commit()
@@ -368,9 +328,8 @@ async def complete_task(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, project, _ = await _load_task_for_member(
-        db, task_id, current_user, min_role=ProjectRole.member
-    )
+    task, project = await _load_task_with_project(db, task_id, current_user)
+    _require_assignee_to_complete(task, current_user)
     _apply_status_transition(task, TaskStatus.done)
     project.updated_at = datetime.now(tz=timezone.utc)
     await db.commit()
@@ -387,9 +346,7 @@ async def delete_task(
     db: AsyncSession = Depends(get_db),
 ):
     _require_admin(current_user, "only admins can delete tasks")
-    task, _, _ = await _load_task_for_member(
-        db, task_id, current_user, min_role=ProjectRole.member
-    )
+    task, _ = await _load_task_with_project(db, task_id, current_user)
     await db.delete(task)
     await db.commit()
 
@@ -405,9 +362,7 @@ async def add_checklist_item(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, _, _ = await _load_task_for_member(
-        db, task_id, current_user, min_role=ProjectRole.member
-    )
+    task, _ = await _load_task_with_project(db, task_id, current_user)
     max_pos = (
         await db.execute(
             select(func.coalesce(func.max(TaskChecklistItem.position), -1)).where(
@@ -438,8 +393,8 @@ async def update_checklist_item(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, _, _ = await _load_task_for_member(
-        db, task_id, current_user, min_role=ProjectRole.member
+    task, _ = await _load_task_with_project(
+        db, task_id, current_user, include_checklists=True
     )
     item = next((i for i in task.checklist_items if i.id == item_id), None)
     if item is None:
@@ -460,8 +415,8 @@ async def delete_checklist_item(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, _, _ = await _load_task_for_member(
-        db, task_id, current_user, min_role=ProjectRole.member
+    task, _ = await _load_task_with_project(
+        db, task_id, current_user, include_checklists=True
     )
     item = next((i for i in task.checklist_items if i.id == item_id), None)
     if item is None:
@@ -477,9 +432,7 @@ async def add_comment(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, _, _ = await _load_task_for_member(
-        db, task_id, current_user, min_role=ProjectRole.member
-    )
+    task, _ = await _load_task_with_project(db, task_id, current_user)
     comment = TaskComment(
         task_id=task.id,
         author_id=current_user.id,
@@ -506,17 +459,14 @@ async def delete_comment(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, _, role = await _load_task_for_member(
-        db, task_id, current_user, min_role=ProjectRole.viewer, include_comments=True
+    task, _ = await _load_task_with_project(
+        db, task_id, current_user, include_comments=True
     )
     comment = next((c for c in task.comments if c.id == comment_id), None)
     if comment is None:
         raise HTTPException(status_code=404, detail="comment not found")
 
-    if comment.author_id != current_user.id and role not in (
-        ProjectRole.admin,
-        ProjectRole.owner,
-    ):
+    if comment.author_id != current_user.id and current_user.role != Role.admin:
         raise HTTPException(status_code=403, detail="cannot delete another user's comment")
 
     await db.delete(comment)

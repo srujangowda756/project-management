@@ -3,9 +3,9 @@ import uuid
 from datetime import date, datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 
-from model.enum import ProjectRole, ProjectStatus
+from model.enum import ProjectStatus
 
 HEX_COLOR_REGEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 PROJECT_KEY_REGEX = re.compile(r"^[A-Z0-9]{2,10}$")
@@ -17,6 +17,23 @@ def _validate_color(value: Optional[str]) -> Optional[str]:
     if not HEX_COLOR_REGEX.match(value):
         raise ValueError("color must be a 6-digit hex code like #6366f1")
     return value.lower()
+
+
+def _validate_links(value: Optional[dict[str, str]]) -> Optional[dict[str, str]]:
+    if value is None:
+        return None
+    cleaned: dict[str, str] = {}
+    for raw_key, raw_url in value.items():
+        k = raw_key.strip()
+        u = raw_url.strip()
+        if not k:
+            raise ValueError("link name cannot be blank")
+        if len(k) > 40:
+            raise ValueError("link name must be at most 40 characters")
+        if not (u.startswith("http://") or u.startswith("https://")):
+            raise ValueError(f"link URL for '{k}' must start with http:// or https://")
+        cleaned[k] = u
+    return cleaned
 
 
 def derive_project_key(name: str) -> str:
@@ -40,109 +57,16 @@ class UserSummary(BaseModel):
     model_config = {"from_attributes": True}
 
 
-class LabelCreate(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    name: str = Field(min_length=1, max_length=40)
-    color: str = "#6366f1"
-
-    @field_validator("name")
-    @classmethod
-    def strip_name(cls, v: str) -> str:
-        v = v.strip()
-        if not v:
-            raise ValueError("label name cannot be blank")
-        return v
-
-    @field_validator("color")
-    @classmethod
-    def check_color(cls, v: str) -> str:
-        return _validate_color(v) or "#6366f1"
-
-
-class LabelUpdate(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    name: Optional[str] = Field(default=None, min_length=1, max_length=40)
-    color: Optional[str] = None
-
-    @field_validator("name")
-    @classmethod
-    def strip_name(cls, v: Optional[str]) -> Optional[str]:
-        if v is None:
-            raise ValueError("name cannot be null")
-        v = v.strip()
-        if not v:
-            raise ValueError("label name cannot be blank")
-        return v
-
-    @field_validator("color")
-    @classmethod
-    def check_color(cls, v: Optional[str]) -> Optional[str]:
-        return _validate_color(v)
-
-
-class LabelResponse(BaseModel):
-    id: uuid.UUID
-    project_id: uuid.UUID
-    name: str
-    color: str
-
-    model_config = {"from_attributes": True}
-
-
-class ProjectMemberCreate(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    user_id: Optional[uuid.UUID] = None
-    email: Optional[EmailStr] = None
-    role: ProjectRole = ProjectRole.member
-
-    @field_validator("email")
-    @classmethod
-    def lowercase_email(cls, v: Optional[str]) -> Optional[str]:
-        return v.lower() if v else None
-
-    @field_validator("role")
-    @classmethod
-    def disallow_owner_assign(cls, v: ProjectRole) -> ProjectRole:
-        if v == ProjectRole.owner:
-            raise ValueError("cannot assign owner role directly")
-        return v
-
-
-class ProjectMemberUpdate(BaseModel):
-    model_config = {"extra": "forbid"}
-
-    role: ProjectRole
-
-    @field_validator("role")
-    @classmethod
-    def disallow_owner_assign(cls, v: ProjectRole) -> ProjectRole:
-        if v == ProjectRole.owner:
-            raise ValueError("cannot assign owner role directly")
-        return v
-
-
-class ProjectMemberResponse(BaseModel):
-    id: uuid.UUID
-    user_id: uuid.UUID
-    role: ProjectRole
-    joined_at: datetime
-    user: UserSummary
-
-    model_config = {"from_attributes": True}
-
-
 class ProjectCreate(BaseModel):
     model_config = {"extra": "forbid"}
 
     name: str = Field(min_length=1, max_length=150)
     key: Optional[str] = Field(default=None, min_length=2, max_length=10)
     description: Optional[str] = Field(default=None, max_length=4000)
-    color: str = "#6366f1"
+    color: Optional[str] = "#6366f1"
     status: ProjectStatus = ProjectStatus.active
     due_date: Optional[date] = None
+    links: dict[str, str] = Field(default_factory=dict)
 
     @field_validator("name")
     @classmethod
@@ -164,8 +88,13 @@ class ProjectCreate(BaseModel):
 
     @field_validator("color")
     @classmethod
-    def check_color(cls, v: str) -> str:
+    def check_color(cls, v: Optional[str]) -> str:
         return _validate_color(v) or "#6366f1"
+
+    @field_validator("links")
+    @classmethod
+    def check_links(cls, v: dict[str, str]) -> dict[str, str]:
+        return _validate_links(v) or {}
 
 
 class ProjectUpdate(BaseModel):
@@ -177,6 +106,7 @@ class ProjectUpdate(BaseModel):
     color: Optional[str] = None
     status: Optional[ProjectStatus] = None
     due_date: Optional[date] = None
+    links: Optional[dict[str, str]] = None
 
     @field_validator("name")
     @classmethod
@@ -203,6 +133,10 @@ class ProjectUpdate(BaseModel):
     def check_color(cls, v: Optional[str]) -> Optional[str]:
         return _validate_color(v)
 
+    @field_validator("links")
+    @classmethod
+    def check_links(cls, v: Optional[dict[str, str]]) -> Optional[dict[str, str]]:
+        return _validate_links(v)
 
 class ProjectSummaryResponse(BaseModel):
     id: uuid.UUID
@@ -212,12 +146,9 @@ class ProjectSummaryResponse(BaseModel):
     color: str
     status: ProjectStatus
     due_date: Optional[date]
+    links: dict[str, str] = Field(default_factory=dict)
     created_at: datetime
     updated_at: datetime
-    my_role: ProjectRole
-    member_count: int
     task_count: int
     completed_task_count: int
     overdue_task_count: int
-    members: list[ProjectMemberResponse] = []
-    labels: list[LabelResponse] = []

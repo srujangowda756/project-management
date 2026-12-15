@@ -12,16 +12,16 @@ import Avatar from './Avatar'
 export default function TaskListView({
   tasks,
   users = [],
+  currentUser,
   canEdit,
   canAssign = false,
   isAdmin = false,
+  completingTaskId = null,
   onSelectTask,
   onPatchTask,
   onCompleteTask,
 }) {
-  const statusOptions = isAdmin
-    ? TASK_STATUSES
-    : TASK_STATUSES.filter((s) => s.id !== 'done')
+  const statusOptions = TASK_STATUSES.filter((s) => s.id !== 'done')
 
   if (tasks.length === 0) {
     return (
@@ -44,17 +44,19 @@ export default function TaskListView({
               <th>Task</th>
               <th>Status</th>
               <th>Priority</th>
-              <th>Labels</th>
               <th>Assignee</th>
               <th>Due Date</th>
               {isAdmin && <th>Completed Date</th>}
               <th>Progress</th>
-              {canEdit && <th>Action</th>}
+              <th>Action</th>
             </tr>
           </thead>
           <tbody>
             {tasks.map((task) => {
               const done = task.status === 'done'
+              const isAssignee = Boolean(
+                currentUser && task.assignee_id === currentUser.id
+              )
               const overdue = isOverdue(task.due_date, task.status)
               const soon = isDueSoon(task.due_date, task.status)
               return (
@@ -70,18 +72,22 @@ export default function TaskListView({
                     </button>
                   </td>
                   <td>
-                    <select
-                      className="inline-select"
-                      disabled={!canEdit}
-                      value={task.status}
-                      onChange={(e) => onPatchTask(task.id, { status: e.target.value })}
-                    >
-                      {statusOptions.map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
+                    {done ? (
+                      <span className="status-pill done">Done</span>
+                    ) : (
+                      <select
+                        className="inline-select"
+                        disabled={!canEdit}
+                        value={task.status}
+                        onChange={(e) => onPatchTask(task.id, { status: e.target.value })}
+                      >
+                        {statusOptions.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.label}
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </td>
                   <td>
                     <select
@@ -96,23 +102,6 @@ export default function TaskListView({
                         </option>
                       ))}
                     </select>
-                  </td>
-                  <td>
-                    <div className="table-labels">
-                      {task.labels.map((lbl) => (
-                        <span
-                          key={lbl.id}
-                          className="label-chip"
-                          style={{
-                            borderColor: `${lbl.color}55`,
-                            backgroundColor: `${lbl.color}18`,
-                            color: lbl.color,
-                          }}
-                        >
-                          {lbl.name}
-                        </span>
-                      ))}
-                    </div>
                   </td>
                   <td>
                     <div className="assignee-cell">
@@ -185,22 +174,25 @@ export default function TaskListView({
                       )}
                     </div>
                   </td>
-                  {canEdit && (
-                    <td>
-                      {!done && onCompleteTask ? (
-                        <button
-                          type="button"
-                          className="btn-secondary btn-sm complete-btn"
-                          onClick={() => onCompleteTask(task.id)}
-                        >
-                          <CheckCircle2 size={13} />
-                          <span>Complete</span>
-                        </button>
-                      ) : (
-                        <span className="muted-sm">Done</span>
-                      )}
-                    </td>
-                  )}
+                  <td>
+                    {done ? (
+                      <span className="muted-sm">Done</span>
+                    ) : isAssignee && onCompleteTask ? (
+                      <button
+                        type="button"
+                        className="btn-secondary btn-sm complete-btn"
+                        disabled={completingTaskId === task.id}
+                        onClick={() => onCompleteTask(task.id)}
+                      >
+                        <CheckCircle2 size={13} />
+                        <span>
+                          {completingTaskId === task.id ? 'Completing...' : 'Complete'}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="muted-sm">Assignee only</span>
+                    )}
+                  </td>
                 </tr>
               )
             })}

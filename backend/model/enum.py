@@ -14,13 +14,6 @@ class ProjectStatus(str, enum.Enum):
     archived = "archived"
 
 
-class ProjectRole(str, enum.Enum):
-    owner = "owner"
-    admin = "admin"
-    member = "member"
-    viewer = "viewer"
-
-
 class TaskStatus(str, enum.Enum):
     backlog = "backlog"
     todo = "todo"

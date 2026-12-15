@@ -21,8 +21,6 @@ import Avatar from './Avatar'
 export default function TaskDrawer({
   taskId,
   companyUsers = [],
-  projectMembers = [],
-  projectLabels = [],
   currentUser,
   canEdit = true,
   onClose,
@@ -92,9 +90,11 @@ export default function TaskDrawer({
     try {
       await api.updateTask(taskId, payload)
       await loadTask()
-      onChanged?.()
+      onChanged?.(task)
+      onNotify?.(payload.status === 'done' ? `Completed ${task?.task_key || 'task'}` : 'Task updated')
     } catch (err) {
       setError(err.message || 'Update failed')
+      onNotify?.(err.message || 'Update failed', 'error')
     } finally {
       setSaving(false)
     }
@@ -108,15 +108,6 @@ export default function TaskDrawer({
     await patchTask({ title: trimmed, description: description.trim() || null })
   }
 
-  async function handleToggleLabel(labelId) {
-    if (!task || !canEdit) return
-    const existing = task.labels.map((l) => l.id)
-    const next = existing.includes(labelId)
-      ? existing.filter((id) => id !== labelId)
-      : [...existing, labelId]
-    await patchTask({ label_ids: next })
-  }
-
   async function handleAddChecklist(e) {
     e.preventDefault()
     if (!newCheckItem.trim() || !canEdit) return
@@ -124,7 +115,7 @@ export default function TaskDrawer({
       await api.addChecklistItem(taskId, newCheckItem.trim())
       setNewCheckItem('')
       await loadTask()
-      onChanged?.()
+      onChanged?.(task)
     } catch (err) {
       setError(err.message)
     }
@@ -137,7 +128,7 @@ export default function TaskDrawer({
         is_completed: !item.is_completed,
       })
       await loadTask()
-      onChanged?.()
+      onChanged?.(task)
     } catch (err) {
       setError(err.message)
     }
@@ -148,7 +139,7 @@ export default function TaskDrawer({
     try {
       await api.deleteChecklistItem(taskId, itemId)
       await loadTask()
-      onChanged?.()
+      onChanged?.(task)
     } catch (err) {
       setError(err.message)
     }
@@ -161,7 +152,7 @@ export default function TaskDrawer({
       await api.addComment(taskId, newComment.trim())
       setNewComment('')
       await loadTask()
-      onChanged?.()
+      onChanged?.(task)
     } catch (err) {
       setError(err.message)
     }
@@ -171,7 +162,7 @@ export default function TaskDrawer({
     try {
       await api.deleteComment(taskId, commentId)
       await loadTask()
-      onChanged?.()
+      onChanged?.(task)
     } catch (err) {
       setError(err.message)
     }
@@ -183,7 +174,7 @@ export default function TaskDrawer({
     setError('')
     try {
       await api.completeTask(taskId)
-      onChanged?.()
+      onChanged?.(task)
       onNotify?.(`Completed ${task?.task_key || 'task'}`)
       if (!isAdmin) {
         onClose()
@@ -208,7 +199,7 @@ export default function TaskDrawer({
     if (!ok) return
     try {
       await api.deleteTask(taskId)
-      onChanged?.()
+      onChanged?.(task)
       onNotify?.(`Deleted ${task?.task_key || 'task'}`, 'info')
       onClose()
     } catch (err) {
@@ -218,10 +209,13 @@ export default function TaskDrawer({
   }
 
   const isAdmin = currentUser?.role === 'admin'
-  const assignableUsers =
-    companyUsers.length > 0 ? companyUsers : projectMembers.map((m) => m.user)
-  const labels = projectLabels.length > 0 ? projectLabels : task?.labels || []
+  const isAssignee = Boolean(task && task.assignee_id === currentUser?.id)
+  const assignableUsers = companyUsers
   const overdue = task ? isOverdue(task.due_date, task.status) : false
+  const statusOptions =
+    isAssignee || task?.status === 'done'
+      ? TASK_STATUSES
+      : TASK_STATUSES.filter((s) => s.id !== 'done')
 
   return (
     <div className="drawer-backdrop" onClick={onClose}>
@@ -244,7 +238,7 @@ export default function TaskDrawer({
             )}
           </div>
           <div className="drawer-actions">
-            {canEdit && task && task.status !== 'done' && (
+            {canEdit && task && task.status !== 'done' && isAssignee && (
               <button
                 type="button"
                 className="btn-primary btn-sm"
@@ -252,7 +246,7 @@ export default function TaskDrawer({
                 onClick={handleCompleteTask}
               >
                 <CheckCircle2 size={14} />
-                <span>Complete</span>
+                <span>{saving ? 'Completing...' : 'Complete'}</span>
               </button>
             )}
             {isAdmin && canEdit && task && (
@@ -304,7 +298,7 @@ export default function TaskDrawer({
                   disabled={!canEdit || saving}
                   onChange={(e) => patchTask({ status: e.target.value })}
                 >
-                  {TASK_STATUSES.map((s) => (
+                  {statusOptions.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.label}
                     </option>
@@ -342,10 +336,6 @@ export default function TaskDrawer({
                       {u.name}
                     </option>
                   ))}
-                  {task.assignee &&
-                    !assignableUsers.some((u) => u.id === task.assignee.id) && (
-                      <option value={task.assignee.id}>{task.assignee.name}</option>
-                    )}
                 </select>
                 {task.assignee && task.assignee_time && (
                   <span className="muted-sm">
@@ -367,33 +357,6 @@ export default function TaskDrawer({
               </label>
             </div>
 
-            {labels.length > 0 && (
-              <div className="drawer-section">
-                <div className="drawer-section-title">Labels</div>
-                <div className="label-picker">
-                  {labels.map((lbl) => {
-                    const active = task.labels.some((l) => l.id === lbl.id)
-                    return (
-                      <button
-                        key={lbl.id}
-                        type="button"
-                        disabled={!canEdit}
-                        className={`label-chip selectable ${active ? 'selected' : ''}`}
-                        style={{
-                          borderColor: lbl.color,
-                          backgroundColor: active ? `${lbl.color}25` : 'transparent',
-                          color: lbl.color,
-                        }}
-                        onClick={() => handleToggleLabel(lbl.id)}
-                      >
-                        {lbl.name}
-                      </button>
-                    )
-                  })}
-                </div>
-              </div>
-            )}
-
             <div className="drawer-section">
               <div className="drawer-section-title">Description</div>
               <textarea
@@ -403,7 +366,7 @@ export default function TaskDrawer({
                 disabled={!canEdit}
                 onChange={(e) => setDescription(e.target.value)}
                 onBlur={handleSaveText}
-                placeholder="Add details, links, or notes..."
+                placeholder="Add description, scope notes, or acceptance criteria..."
               />
             </div>
 
@@ -414,29 +377,23 @@ export default function TaskDrawer({
                   Checklist ({task.checklist_done}/{task.checklist_total})
                 </span>
               </div>
-
-              {task.checklist_total > 0 && (
-                <div className="progress-track compact">
-                  <div
-                    className="progress-fill"
-                    style={{
-                      width: `${Math.round((task.checklist_done / task.checklist_total) * 100)}%`,
-                    }}
-                  />
-                </div>
-              )}
-
               <div className="checklist-items">
                 {task.checklist_items.map((item) => (
                   <div key={item.id} className="checklist-row">
                     <button
                       type="button"
-                      className={`checklist-toggle ${item.is_completed ? 'done' : ''}`}
+                      className="check-toggle"
                       disabled={!canEdit}
                       onClick={() => handleToggleChecklist(item)}
                     >
-                      {item.is_completed ? <CheckSquare size={16} /> : <Square size={16} />}
-                      <span>{item.title}</span>
+                      {item.is_completed ? (
+                        <CheckSquare size={16} className="checked-icon" />
+                      ) : (
+                        <Square size={16} />
+                      )}
+                      <span className={item.is_completed ? 'line-through' : ''}>
+                        {item.title}
+                      </span>
                     </button>
                     {canEdit && (
                       <button
@@ -444,20 +401,19 @@ export default function TaskDrawer({
                         className="btn-icon xs"
                         onClick={() => handleDeleteChecklist(item.id)}
                       >
-                        <X size={14} />
+                        <X size={13} />
                       </button>
                     )}
                   </div>
                 ))}
               </div>
-
               {canEdit && (
                 <form onSubmit={handleAddChecklist} className="inline-add-form">
                   <input
                     type="text"
                     value={newCheckItem}
                     onChange={(e) => setNewCheckItem(e.target.value)}
-                    placeholder="Add a checklist item..."
+                    placeholder="Add checklist item..."
                   />
                   <button type="submit" className="btn-secondary btn-sm">
                     <Plus size={14} />
@@ -473,50 +429,59 @@ export default function TaskDrawer({
                 <span>Comments ({task.comments.length})</span>
               </div>
 
-              <div className="comments-list">
+              <div className="comment-list">
                 {task.comments.length === 0 ? (
-                  <p className="muted-sm">No comments yet.</p>
+                  <p className="muted-sm">No comments yet. Start the discussion below.</p>
                 ) : (
-                  task.comments.map((comment) => (
-                    <div key={comment.id} className="comment-card">
-                      <Avatar user={comment.author} size={26} />
-                      <div className="comment-body">
+                  task.comments.map((cmt) => {
+                    const canDeleteComment = cmt.author_id === currentUser.id || isAdmin
+                    return (
+                      <div key={cmt.id} className="comment-card">
                         <div className="comment-head">
-                          <strong>{comment.author.name}</strong>
-                          <span className="muted-sm">
-                            {formatTimestamp(comment.created_at)}
-                          </span>
-                          {comment.author_id === currentUser.id && (
+                          <div className="assignee-cell">
+                            <Avatar user={cmt.author} size={22} />
+                            <strong>{cmt.author.name}</strong>
+                            <span className="muted-sm">
+                              {formatTimestamp(cmt.created_at)}
+                            </span>
+                          </div>
+                          {canDeleteComment && (
                             <button
                               type="button"
                               className="btn-icon xs"
-                              onClick={() => handleDeleteComment(comment.id)}
+                              onClick={() => handleDeleteComment(cmt.id)}
                               title="Delete comment"
                             >
                               <Trash2 size={12} />
                             </button>
                           )}
                         </div>
-                        <p>{comment.content}</p>
+                        <div className="comment-body">{cmt.content}</div>
                       </div>
-                    </div>
-                  ))
+                    )
+                  })
                 )}
               </div>
 
               {canEdit && (
-                <form onSubmit={handleAddComment} className="inline-add-form">
-                  <input
-                    type="text"
+                <form onSubmit={handleAddComment} className="comment-form">
+                  <textarea
+                    rows={2}
                     value={newComment}
                     onChange={(e) => setNewComment(e.target.value)}
                     placeholder="Write a comment..."
                   />
                   <button type="submit" className="btn-primary btn-sm">
-                    <Send size={14} />
+                    <Send size={13} />
+                    <span>Post Comment</span>
                   </button>
                 </form>
               )}
+            </div>
+
+            <div className="drawer-footer-meta">
+              <span>Created by {task.creator.name}</span>
+              <span>Updated {formatTimestamp(task.updated_at)}</span>
             </div>
           </div>
         ) : null}

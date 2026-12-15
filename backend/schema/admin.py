@@ -1,7 +1,8 @@
 import uuid
 from datetime import datetime
+from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from model.enum import ProjectStatus, Role
 from schema.task import TaskResponse
@@ -13,8 +14,45 @@ class AdminUserResponse(BaseModel):
     email: str
     role: Role
     created_at: datetime
+    project_count: int = 0
+    total_task_count: int = 0
+    open_task_count: int = 0
+    completed_task_count: int = 0
+    overdue_task_count: int = 0
+    completed_last_30d: int = 0
+    completion_rate: float = 0.0
+    on_time_rate: Optional[float] = None
 
     model_config = {"from_attributes": True}
+
+
+class AdminUserPerformanceSummary(BaseModel):
+    id: uuid.UUID
+    name: str
+    email: str
+    role: Role
+    project_count: int = 0
+    total_task_count: int = 0
+    open_task_count: int = 0
+    completed_task_count: int = 0
+    overdue_task_count: int = 0
+    completed_last_30d: int = 0
+    completion_rate: float = 0.0
+    on_time_rate: Optional[float] = None
+    avg_completion_hours: Optional[float] = None
+
+
+class AdminUserAnalytics(BaseModel):
+    completion_rate: float = 0.0
+    on_time_count: int = 0
+    late_count: int = 0
+    on_time_rate: Optional[float] = None
+    due_soon_count: int = 0
+    completed_last_7d: int = 0
+    completed_last_30d: int = 0
+    avg_completion_hours: Optional[float] = None
+    tasks_by_status: dict[str, int] = Field(default_factory=dict)
+    tasks_by_priority: dict[str, int] = Field(default_factory=dict)
 
 
 class AdminUserProjectSummary(BaseModel):
@@ -34,8 +72,11 @@ class AdminUserDetailResponse(BaseModel):
     email: str
     role: Role
     created_at: datetime
+    total_task_count: int
     open_task_count: int
     completed_task_count: int
     overdue_task_count: int
+    analytics: AdminUserAnalytics = Field(default_factory=AdminUserAnalytics)
+    team_performance: list[AdminUserPerformanceSummary] = []
     projects: list[AdminUserProjectSummary] = []
     tasks: list[TaskResponse] = []

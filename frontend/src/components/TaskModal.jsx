@@ -15,15 +15,10 @@ export default function TaskModal({
   const [priority, setPriority] = useState('medium')
   const [dueDate, setDueDate] = useState('')
   const [assigneeId, setAssigneeId] = useState('')
-  const [selectedLabels, setSelectedLabels] = useState([])
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
-  function toggleLabel(labelId) {
-    setSelectedLabels((prev) =>
-      prev.includes(labelId) ? prev.filter((id) => id !== labelId) : [...prev, labelId]
-    )
-  }
+  const statusOptions = TASK_STATUSES.filter((s) => s.id !== 'done')
 
   async function handleSubmit(e) {
     e.preventDefault()
@@ -37,7 +32,6 @@ export default function TaskModal({
         priority,
         due_date: dueDate || null,
         assignee_id: assigneeId || null,
-        label_ids: selectedLabels,
       })
       onClose()
     } catch (err) {
@@ -85,7 +79,7 @@ export default function TaskModal({
             <label className="field flex-1">
               <span>Status</span>
               <select value={status} onChange={(e) => setStatus(e.target.value)}>
-                {TASK_STATUSES.map((s) => (
+                {statusOptions.map((s) => (
                   <option key={s.id} value={s.id}>
                     {s.label}
                   </option>
@@ -125,32 +119,6 @@ export default function TaskModal({
               />
             </label>
           </div>
-
-          {project.labels.length > 0 && (
-            <div className="field">
-              <span>Labels</span>
-              <div className="label-picker">
-                {project.labels.map((lbl) => {
-                  const active = selectedLabels.includes(lbl.id)
-                  return (
-                    <button
-                      key={lbl.id}
-                      type="button"
-                      className={`label-chip selectable ${active ? 'selected' : ''}`}
-                      style={{
-                        borderColor: lbl.color,
-                        backgroundColor: active ? `${lbl.color}25` : 'transparent',
-                        color: lbl.color,
-                      }}
-                      onClick={() => toggleLabel(lbl.id)}
-                    >
-                      {lbl.name}
-                    </button>
-                  )
-                })}
-              </div>
-            </div>
-          )}
 
           {error && <div className="alert-error">{error}</div>}
 

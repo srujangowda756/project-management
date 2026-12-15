@@ -34,8 +34,8 @@ export default function AuthView({ onAuthSuccess }) {
         </div>
         <h1>Plan, track, and ship your company projects.</h1>
         <p className="auth-lead">
-          Organize company work across Kanban boards and structured lists, set priorities and
-          due dates, track checklists, and collaborate with your team in one workspace.
+          Organize company work with project overviews, resource links, and filterable task
+          lists, track checklists and notes, and collaborate with your team in one workspace.
         </p>
         <ul className="auth-highlights">
           <li>
@@ -44,11 +44,11 @@ export default function AuthView({ onAuthSuccess }) {
           </li>
           <li>
             <CheckCircle2 size={16} />
-            <span>Drag-and-drop Kanban boards + filterable task lists</span>
+            <span>Project overviews, copyable resource links, and per-project tasks</span>
           </li>
           <li>
             <CheckCircle2 size={16} />
-            <span>Priorities, color labels, due date alerts, checklists &amp; comments</span>
+            <span>Priorities, due date alerts, checklists, comments &amp; personal notepad</span>
           </li>
         </ul>
 

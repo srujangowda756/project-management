@@ -20,19 +20,6 @@ export const PROJECT_STATUSES = [
   { id: "archived", label: "Archived", color: "#64748b" },
 ];
 
-export const COLOR_SWATCHES = [
-  "#6366f1",
-  "#3b82f6",
-  "#0ea5e9",
-  "#10b981",
-  "#f59e0b",
-  "#f97316",
-  "#ef4444",
-  "#ec4899",
-  "#8b5cf6",
-  "#14b8a6",
-];
-
 export function getStatusMeta(status) {
   return TASK_STATUSES.find((s) => s.id === status) || TASK_STATUSES[1];
 }
