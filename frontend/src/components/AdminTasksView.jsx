@@ -18,6 +18,7 @@ export default function AdminTasksView({
   onSelectTask,
   onSelectProject,
   onWorkspaceChanged,
+  onNotify,
 }) {
   const [tasks, setTasks] = useState([])
   const [loading, setLoading] = useState(true)
@@ -65,15 +66,17 @@ export default function AdminTasksView({
     }
   }, [fetchTasks, refreshSignal])
 
-  async function handleComplete(taskId) {
+  async function handleComplete(task) {
     setError('')
     try {
-      await api.completeTask(taskId)
+      await api.completeTask(task.id)
       const data = await fetchTasks()
       setTasks(data)
       onWorkspaceChanged?.()
+      onNotify?.(`Completed ${task.task_key}`)
     } catch (err) {
       setError(err.message || 'Could not complete task')
+      onNotify?.(err.message || 'Could not complete task', 'error')
     }
   }
 
@@ -84,8 +87,10 @@ export default function AdminTasksView({
       const data = await fetchTasks()
       setTasks(data)
       onWorkspaceChanged?.()
+      onNotify?.('Task status updated')
     } catch (err) {
       setError(err.message || 'Could not update status')
+      onNotify?.(err.message || 'Could not update status', 'error')
     }
   }
 
@@ -281,7 +286,7 @@ export default function AdminTasksView({
                           <button
                             type="button"
                             className="btn-secondary btn-sm complete-btn"
-                            onClick={() => handleComplete(task.id)}
+                            onClick={() => handleComplete(task)}
                           >
                             <CheckCircle2 size={13} />
                             <span>Complete</span>

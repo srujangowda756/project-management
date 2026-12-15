@@ -11,6 +11,8 @@ export default function ProjectTeamLabels({
   onEditProject,
   onDeleteProject,
   onAddUser,
+  onNotify,
+  onConfirm,
 }) {
   const [searchTerm, setSearchTerm] = useState('')
   const [searchResults, setSearchResults] = useState([])
@@ -49,6 +51,7 @@ export default function ProjectTeamLabels({
       setSearchTerm('')
       setSearchResults([])
       await onReloadProject()
+      onNotify?.('Member added to project')
     } catch (err) {
       setError(err.message || 'Could not add collaborator')
     } finally {
@@ -61,20 +64,27 @@ export default function ProjectTeamLabels({
     try {
       await api.updateMember(project.id, userId, { role })
       await onReloadProject()
+      onNotify?.(`Updated member role to ${role}`)
     } catch (err) {
       setError(err.message)
     }
   }
 
   async function handleRemoveMember(userId, isSelf) {
-    const msg = isSelf
-      ? 'Leave this project? You will lose access unless re-invited.'
-      : 'Remove this member from the project?'
-    if (!window.confirm(msg)) return
+    const ok = await onConfirm?.({
+      title: isSelf ? 'Leave Project' : 'Remove Member',
+      message: isSelf
+        ? 'Leave this project? You will lose access unless re-invited.'
+        : 'Remove this member from the project?',
+      confirmLabel: isSelf ? 'Leave Project' : 'Remove',
+      danger: true,
+    })
+    if (!ok) return
     setError('')
     try {
       await api.removeMember(project.id, userId)
       await onReloadProject(isSelf)
+      onNotify?.(isSelf ? 'Left project' : 'Member removed', 'info')
     } catch (err) {
       setError(err.message)
     }
@@ -88,6 +98,7 @@ export default function ProjectTeamLabels({
       await api.createLabel(project.id, { name: labelName.trim(), color: labelColor })
       setLabelName('')
       await onReloadProject()
+      onNotify?.('Label created')
     } catch (err) {
       setError(err.message)
     }
@@ -98,6 +109,7 @@ export default function ProjectTeamLabels({
     try {
       await api.deleteLabel(project.id, labelId)
       await onReloadProject()
+      onNotify?.('Label deleted', 'info')
     } catch (err) {
       setError(err.message)
     }

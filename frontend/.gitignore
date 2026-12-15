@@ -11,12 +11,26 @@ node_modules
 dist
 dist-ssr
 *.local
+package-lock.json
+
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Tool caches & test coverage
+.vite
+.eslintcache
+coverage
+*.tsbuildinfo
 
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
 .idea
 .DS_Store
+Thumbs.db
+Desktop.ini
 *.suo
 *.ntvs*
 *.njsproj

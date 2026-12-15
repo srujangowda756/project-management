@@ -27,6 +27,8 @@ export default function TaskDrawer({
   canEdit = true,
   onClose,
   onChanged,
+  onNotify,
+  onConfirm,
 }) {
   const [task, setTask] = useState(null)
   const [loading, setLoading] = useState(true)
@@ -50,6 +52,16 @@ export default function TaskDrawer({
       setLoading(false)
     }
   }, [taskId])
+
+  useEffect(() => {
+    function handleKeyDown(e) {
+      if (e.key === 'Escape') {
+        onClose()
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [onClose])
 
   useEffect(() => {
     let cancelled = false
@@ -172,6 +184,7 @@ export default function TaskDrawer({
     try {
       await api.completeTask(taskId)
       onChanged?.()
+      onNotify?.(`Completed ${task?.task_key || 'task'}`)
       if (!isAdmin) {
         onClose()
       } else {
@@ -179,19 +192,28 @@ export default function TaskDrawer({
       }
     } catch (err) {
       setError(err.message || 'Could not complete task')
+      onNotify?.(err.message || 'Could not complete task', 'error')
     } finally {
       setSaving(false)
     }
   }
 
   async function handleDeleteTask() {
-    if (!window.confirm('Delete this task permanently?')) return
+    const ok = await onConfirm?.({
+      title: 'Delete Task',
+      message: `Delete ${task?.task_key || 'this task'} permanently? This cannot be undone.`,
+      confirmLabel: 'Delete Task',
+      danger: true,
+    })
+    if (!ok) return
     try {
       await api.deleteTask(taskId)
       onChanged?.()
+      onNotify?.(`Deleted ${task?.task_key || 'task'}`, 'info')
       onClose()
     } catch (err) {
       setError(err.message)
+      onNotify?.(err.message || 'Could not delete task', 'error')
     }
   }
 

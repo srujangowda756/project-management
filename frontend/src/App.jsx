@@ -5,12 +5,15 @@ import AuthView from './components/AuthView'
 import AddUserModal from './components/AddUserModal'
 import AdminTasksView from './components/AdminTasksView'
 import AdminUsersView from './components/AdminUsersView'
+import ConfirmModal from './components/ConfirmModal'
+import Cube3D from './components/Cube3D'
 import MyTasksView from './components/MyTasksView'
 import OverviewView from './components/OverviewView'
 import ProjectModal from './components/ProjectModal'
 import ProjectWorkspace from './components/ProjectWorkspace'
 import Sidebar from './components/Sidebar'
 import TaskDrawer from './components/TaskDrawer'
+import ToastContainer from './components/ToastContainer'
 
 export default function App() {
   const [user, setUser] = useState(null)
@@ -24,7 +27,34 @@ export default function App() {
   const [addUserOpen, setAddUserOpen] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [refreshSignal, setRefreshSignal] = useState(0)
+  const [toasts, setToasts] = useState([])
+  const [confirmState, setConfirmState] = useState(null)
   const [theme, setTheme] = useState(() => localStorage.getItem('pm_theme') || 'dark')
+
+  const dismissToast = useCallback((id) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id))
+  }, [])
+
+  const notify = useCallback((message, type = 'success') => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
+    setToasts((prev) => [...prev.slice(-3), { id, message, type }])
+    window.setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id))
+    }, 3600)
+  }, [])
+
+  const requestConfirm = useCallback((options) => {
+    return new Promise((resolve) => {
+      setConfirmState({ ...options, resolve })
+    })
+  }, [])
+
+  function handleConfirmResult(confirmed) {
+    if (!confirmState) return
+    const { resolve } = confirmState
+    setConfirmState(null)
+    resolve(confirmed)
+  }
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
@@ -107,20 +137,27 @@ export default function App() {
     if (projectModalState?.project) {
       await api.updateProject(projectModalState.project.id, payload)
       await refreshAll()
+      notify(`Updated "${payload.name}"`)
     } else {
       const created = await api.createProject(payload)
       await refreshAll()
       setRoute({ type: 'project', projectId: created.id })
+      notify(`Created project "${created.name}"`)
     }
   }
 
   async function handleDeleteProject(project) {
-    if (!window.confirm(`Delete "${project.name}" and all of its tasks permanently?`)) {
-      return
-    }
+    const ok = await requestConfirm({
+      title: 'Delete Project',
+      message: `Delete "${project.name}" and all of its tasks permanently? This cannot be undone.`,
+      confirmLabel: 'Delete Project',
+      danger: true,
+    })
+    if (!ok) return
     await api.deleteProject(project.id)
     setSelectedTaskId(null)
     await refreshAll(true)
+    notify(`Deleted project "${project.name}"`, 'info')
   }
 
   const activeProject = useMemo(() => {
@@ -141,7 +178,7 @@ export default function App() {
   if (booting) {
     return (
       <div className="boot-screen">
-        <div className="spinner" />
+        <Cube3D size={36} variant="loader" />
         <p>Loading ProjectFlow...</p>
       </div>
     )
@@ -209,6 +246,8 @@ export default function App() {
             onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onWorkspaceChanged={refreshAll}
+            onNotify={notify}
+            onConfirm={requestConfirm}
           />
         ) : isAdmin && route.type === 'admin-tasks' ? (
           <AdminTasksView
@@ -218,6 +257,7 @@ export default function App() {
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
             onWorkspaceChanged={refreshAll}
+            onNotify={notify}
           />
         ) : route.type === 'project' && activeProject ? (
           <ProjectWorkspace
@@ -230,6 +270,8 @@ export default function App() {
             onDeleteProject={() => handleDeleteProject(activeProject)}
             onAddUser={() => setAddUserOpen(true)}
             onProjectsChanged={refreshAll}
+            onNotify={notify}
+            onConfirm={requestConfirm}
           />
         ) : route.type === 'my-tasks' ? (
           <MyTasksView
@@ -238,6 +280,7 @@ export default function App() {
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
             onChanged={refreshAll}
+            onNotify={notify}
           />
         ) : (
           <OverviewView
@@ -261,6 +304,8 @@ export default function App() {
           canEdit={drawerProject ? drawerProject.my_role !== 'viewer' : true}
           onClose={() => setSelectedTaskId(null)}
           onChanged={refreshAll}
+          onNotify={notify}
+          onConfirm={requestConfirm}
         />
       )}
 
@@ -275,9 +320,28 @@ export default function App() {
       {isAdmin && addUserOpen && (
         <AddUserModal
           onClose={() => setAddUserOpen(false)}
-          onCreated={() => loadWorkspaceData()}
+          onCreated={(created) => {
+            loadWorkspaceData()
+            if (created?.email) {
+              notify(`Account created for ${created.email}`)
+            }
+          }}
         />
       )}
+
+      {confirmState && (
+        <ConfirmModal
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          cancelLabel={confirmState.cancelLabel}
+          danger={confirmState.danger}
+          onConfirm={() => handleConfirmResult(true)}
+          onCancel={() => handleConfirmResult(false)}
+        />
+      )}
+
+      <ToastContainer toasts={toasts} onDismiss={dismissToast} />
     </div>
   )
 }
