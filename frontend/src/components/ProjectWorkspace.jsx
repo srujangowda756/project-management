@@ -28,6 +28,8 @@ export default function ProjectWorkspace({
   onDeleteProject,
   onAddUser,
   onProjectsChanged,
+  onNotify,
+  onConfirm,
 }) {
   const [view, setView] = useState('board')
   const [tasks, setTasks] = useState([])
@@ -96,18 +98,21 @@ export default function ProjectWorkspace({
   }, [fetchProjectTasks, refreshSignal])
 
   async function handleCreateTask(payload) {
-    await api.createTask(project.id, payload)
+    const created = await api.createTask(project.id, payload)
     await loadTasks()
     onProjectsChanged()
+    onNotify?.(`Created ${created?.task_key || 'task'}`)
   }
 
   async function handleQuickCreate(payload) {
     try {
-      await api.createTask(project.id, payload)
+      const created = await api.createTask(project.id, payload)
       await loadTasks()
       onProjectsChanged()
+      onNotify?.(`Created ${created?.task_key || 'task'}`)
     } catch (err) {
       setError(err.message)
+      onNotify?.(err.message || 'Could not create task', 'error')
     }
   }
 
@@ -122,6 +127,7 @@ export default function ProjectWorkspace({
       onProjectsChanged()
     } catch (err) {
       setError(err.message)
+      onNotify?.(err.message || 'Could not move task', 'error')
       await loadTasks()
     }
   }
@@ -133,16 +139,20 @@ export default function ProjectWorkspace({
       onProjectsChanged()
     } catch (err) {
       setError(err.message)
+      onNotify?.(err.message || 'Update failed', 'error')
     }
   }
 
   async function handleCompleteTask(taskId) {
+    const target = tasks.find((t) => t.id === taskId)
     try {
       await api.completeTask(taskId)
       await loadTasks()
       onProjectsChanged()
+      onNotify?.(`Completed ${target ? target.task_key : 'task'}`)
     } catch (err) {
       setError(err.message)
+      onNotify?.(err.message || 'Could not complete task', 'error')
     }
   }
 
@@ -305,6 +315,8 @@ export default function ProjectWorkspace({
           onEditProject={onEditProject}
           onDeleteProject={onDeleteProject}
           onAddUser={onAddUser}
+          onNotify={onNotify}
+          onConfirm={onConfirm}
         />
       ) : loading && tasks.length === 0 ? (
         <div className="loading-box">Loading project tasks...</div>

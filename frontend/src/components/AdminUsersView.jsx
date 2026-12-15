@@ -26,6 +26,8 @@ export default function AdminUsersView({
   onSelectProject,
   onSelectTask,
   onWorkspaceChanged,
+  onNotify,
+  onConfirm,
 }) {
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
@@ -89,24 +91,30 @@ export default function AdminUsersView({
     setSelectedUserId(userId)
   }
 
-  async function handleCompleteTask(taskId) {
+  async function handleCompleteTask(task) {
     setError('')
     try {
-      await api.completeTask(taskId)
+      await api.completeTask(task.id)
       if (selectedUserId) {
         const detail = await api.adminGetUser(selectedUserId)
         setUserDetail(detail)
       }
       onWorkspaceChanged?.()
+      onNotify?.(`Completed ${task.task_key}`)
     } catch (err) {
       setError(err.message || 'Could not complete task')
+      onNotify?.(err.message || 'Could not complete task', 'error')
     }
   }
 
   async function handleRemoveUser(targetUser) {
-    if (!window.confirm(`Remove user "${targetUser.name}" (${targetUser.email})?`)) {
-      return
-    }
+    const ok = await onConfirm?.({
+      title: 'Remove User',
+      message: `Remove user "${targetUser.name}" (${targetUser.email}) from the workspace?`,
+      confirmLabel: 'Remove User',
+      danger: true,
+    })
+    if (!ok) return
     setError('')
     try {
       await api.adminRemoveUser(targetUser.id)
@@ -117,8 +125,10 @@ export default function AdminUsersView({
       const data = await fetchUsers()
       setUsers(data)
       onWorkspaceChanged?.()
+      onNotify?.(`Removed ${targetUser.name}`, 'info')
     } catch (err) {
       setError(err.message || 'Could not remove user')
+      onNotify?.(err.message || 'Could not remove user', 'error')
     }
   }
 
@@ -315,7 +325,7 @@ export default function AdminUsersView({
                                   <button
                                     type="button"
                                     className="btn-secondary btn-sm complete-btn"
-                                    onClick={() => handleCompleteTask(task.id)}
+                                    onClick={() => handleCompleteTask(task)}
                                   >
                                     <CheckCircle2 size={13} />
                                     <span>Complete</span>

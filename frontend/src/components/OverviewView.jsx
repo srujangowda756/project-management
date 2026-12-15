@@ -2,6 +2,7 @@ import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  Clock,
   FolderKanban,
   Plus,
   Users,
@@ -11,6 +12,9 @@ import {
   getPriorityMeta,
   getProjectStatusMeta,
   getStatusMeta,
+  handleTiltLeave,
+  handleTiltMove,
+  isDueSoon,
   isOverdue,
 } from '../constants'
 import Avatar from './Avatar'
@@ -32,6 +36,10 @@ export default function OverviewView({
     total_tasks: 0,
     my_tasks: [],
   }
+  const overallCompletionPct =
+    stats.total_tasks > 0
+      ? Math.round((stats.completed_tasks / stats.total_tasks) * 100)
+      : 0
 
   return (
     <div className="page-container">
@@ -50,7 +58,7 @@ export default function OverviewView({
         )}
       </div>
 
-      <div className="kpi-grid">
+      <div className="kpi-grid kpi-grid-5">
         <div className="kpi-card">
           <div className="kpi-icon kpi-indigo">
             <FolderKanban size={18} />
@@ -72,6 +80,16 @@ export default function OverviewView({
         </div>
 
         <div className="kpi-card">
+          <div className="kpi-icon kpi-sky">
+            <Clock size={18} />
+          </div>
+          <div>
+            <div className="kpi-value">{stats.due_soon_tasks}</div>
+            <div className="kpi-label">Due Soon (3d)</div>
+          </div>
+        </div>
+
+        <div className="kpi-card">
           <div className="kpi-icon kpi-red">
             <AlertTriangle size={18} />
           </div>
@@ -89,7 +107,9 @@ export default function OverviewView({
             <div className="kpi-value">
               {stats.completed_tasks}/{stats.total_tasks}
             </div>
-            <div className="kpi-label">Tasks Completed</div>
+            <div className="kpi-label">
+              Completed ({overallCompletionPct}%)
+            </div>
           </div>
         </div>
       </div>
@@ -128,7 +148,9 @@ export default function OverviewView({
                   <button
                     key={project.id}
                     type="button"
-                    className="project-card"
+                    className="project-card project-card-3d"
+                    onMouseMove={(e) => handleTiltMove(e, 4)}
+                    onMouseLeave={handleTiltLeave}
                     onClick={() => onSelectProject(project.id)}
                   >
                     <div className="project-card-top">
@@ -187,13 +209,18 @@ export default function OverviewView({
         <section className="panel">
           <div className="panel-header">
             <h2>My Open Tasks</h2>
-            <span className="muted-sm">{stats.my_tasks.length} active</span>
+            <div className="panel-header-pills">
+              {stats.due_soon_tasks > 0 && (
+                <span className="due-chip due-soon">{stats.due_soon_tasks} due soon</span>
+              )}
+              <span className="muted-sm">{stats.my_tasks.length} active</span>
+            </div>
           </div>
 
           {stats.my_tasks.length === 0 ? (
             <div className="empty-state compact">
               <CheckCircle2 size={24} />
-              <p>You have no open assigned tasks right now.</p>
+              <p>All caught up! You have no open assigned tasks right now.</p>
             </div>
           ) : (
             <div className="mini-task-list">
@@ -201,6 +228,7 @@ export default function OverviewView({
                 const pri = getPriorityMeta(task.priority)
                 const st = getStatusMeta(task.status)
                 const overdue = isOverdue(task.due_date, task.status)
+                const soon = isDueSoon(task.due_date, task.status)
                 return (
                   <button
                     key={task.id}
@@ -226,7 +254,11 @@ export default function OverviewView({
                         {st.label}
                       </span>
                       {task.due_date && (
-                        <span className={`due-chip ${overdue ? 'overdue' : ''}`}>
+                        <span
+                          className={`due-chip ${
+                            overdue ? 'overdue' : soon ? 'due-soon' : ''
+                          }`}
+                        >
                           {formatShortDate(task.due_date)}
                         </span>
                       )}

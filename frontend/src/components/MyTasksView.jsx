@@ -15,6 +15,7 @@ export default function MyTasksView({
   onSelectTask,
   onSelectProject,
   onChanged,
+  onNotify,
   refreshSignal,
 }) {
   const [tasks, setTasks] = useState([])
@@ -73,19 +74,23 @@ export default function MyTasksView({
       await api.updateTask(taskId, { status: newStatus })
       await load()
       onChanged?.()
+      onNotify?.('Task status updated')
     } catch (err) {
       setError(err.message)
+      onNotify?.(err.message || 'Could not update status', 'error')
     }
   }
 
-  async function handleComplete(taskId) {
+  async function handleComplete(task) {
     setError('')
     try {
-      await api.completeTask(taskId)
+      await api.completeTask(task.id)
       await load()
       onChanged?.()
+      onNotify?.(`Completed ${task.task_key}`)
     } catch (err) {
       setError(err.message || 'Could not complete task')
+      onNotify?.(err.message || 'Could not complete task', 'error')
     }
   }
 
@@ -237,7 +242,7 @@ export default function MyTasksView({
                           <button
                             type="button"
                             className="btn-secondary btn-sm complete-btn"
-                            onClick={() => handleComplete(task.id)}
+                            onClick={() => handleComplete(task)}
                           >
                             <CheckCircle2 size={13} />
                             <span>Complete</span>

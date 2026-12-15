@@ -25,6 +25,7 @@ export default function KanbanBoard({
   const [addingCol, setAddingCol] = useState(null)
   const [quickTitle, setQuickTitle] = useState('')
   const [submitting, setSubmitting] = useState(false)
+  const [completingIds, setCompletingIds] = useState([])
 
   const columns = isAdmin
     ? TASK_STATUSES
@@ -50,6 +51,18 @@ export default function KanbanBoard({
     setDraggedTaskId(null)
     if (!dragged) return
     onMoveTask(dragged.id, statusId, columnCount)
+  }
+
+  async function handleCardComplete(e, taskId) {
+    e.stopPropagation()
+    if (!onCompleteTask || completingIds.includes(taskId)) return
+    setCompletingIds((prev) => [...prev, taskId])
+    try {
+      await new Promise((resolve) => window.setTimeout(resolve, 260))
+      await onCompleteTask(taskId)
+    } finally {
+      setCompletingIds((prev) => prev.filter((id) => id !== taskId))
+    }
   }
 
   return (
@@ -98,6 +111,7 @@ export default function KanbanBoard({
               {colTasks.map((task) => {
                 const pri = getPriorityMeta(task.priority)
                 const done = task.status === 'done'
+                const completing = completingIds.includes(task.id)
                 const overdue = isOverdue(task.due_date, task.status)
                 const soon = isDueSoon(task.due_date, task.status)
                 return (
@@ -109,7 +123,9 @@ export default function KanbanBoard({
                       setDraggedTaskId(null)
                       setDragOverCol(null)
                     }}
-                    className={`task-card ${draggedTaskId === task.id ? 'dragging' : ''}`}
+                    className={`task-card ${draggedTaskId === task.id ? 'dragging' : ''} ${
+                      completing ? 'completing' : ''
+                    }`}
                     onClick={() => onSelectTask(task.id)}
                   >
                     <div className="task-card-top">
@@ -127,12 +143,10 @@ export default function KanbanBoard({
                         {canEdit && !done && onCompleteTask && (
                           <button
                             type="button"
-                            className="complete-card-btn"
+                            className={`complete-card-btn ${completing ? 'is-completing' : ''}`}
                             title="Complete task"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              onCompleteTask(task.id)
-                            }}
+                            disabled={completing}
+                            onClick={(e) => handleCardComplete(e, task.id)}
                           >
                             <CheckCircle2 size={14} />
                           </button>

@@ -84,3 +84,25 @@ export function formatTimestamp(ts) {
     minute: "2-digit",
   });
 }
+
+export function handleTiltMove(e, maxDeg = 4) {
+  const el = e.currentTarget;
+  const rect = el.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const px = (e.clientX - rect.left) / rect.width;
+  const py = (e.clientY - rect.top) / rect.height;
+  const rx = ((0.5 - py) * maxDeg * 2).toFixed(2);
+  const ry = ((px - 0.5) * maxDeg * 2).toFixed(2);
+  el.style.setProperty("--tilt-x", `${rx}deg`);
+  el.style.setProperty("--tilt-y", `${ry}deg`);
+  el.style.setProperty("--glare-x", `${(px * 100).toFixed(1)}%`);
+  el.style.setProperty("--glare-y", `${(py * 100).toFixed(1)}%`);
+}
+
+export function handleTiltLeave(e) {
+  const el = e.currentTarget;
+  el.style.removeProperty("--tilt-x");
+  el.style.removeProperty("--tilt-y");
+  el.style.removeProperty("--glare-x");
+  el.style.removeProperty("--glare-y");
+}
