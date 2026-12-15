@@ -1,8 +1,9 @@
-import { Calendar, CheckSquare, ListTodo, MessageSquare } from 'lucide-react'
+import { Calendar, CheckCircle2, CheckSquare, ListTodo, MessageSquare } from 'lucide-react'
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
   formatShortDate,
+  formatTimestamp,
   isDueSoon,
   isOverdue,
 } from '../constants'
@@ -12,16 +13,23 @@ export default function TaskListView({
   tasks,
   users = [],
   canEdit,
+  canAssign = false,
+  isAdmin = false,
   onSelectTask,
   onPatchTask,
+  onCompleteTask,
 }) {
+  const statusOptions = isAdmin
+    ? TASK_STATUSES
+    : TASK_STATUSES.filter((s) => s.id !== 'done')
+
   if (tasks.length === 0) {
     return (
       <div className="panel">
         <div className="empty-state">
           <ListTodo size={28} />
           <h3>No tasks match these filters</h3>
-          <p>Create a task or clear active filters to see your project tasks.</p>
+          <p>Clear active filters or wait for an admin to assign tasks.</p>
         </div>
       </div>
     )
@@ -39,11 +47,14 @@ export default function TaskListView({
               <th>Labels</th>
               <th>Assignee</th>
               <th>Due Date</th>
+              {isAdmin && <th>Completed Date</th>}
               <th>Progress</th>
+              {canEdit && <th>Action</th>}
             </tr>
           </thead>
           <tbody>
             {tasks.map((task) => {
+              const done = task.status === 'done'
               const overdue = isOverdue(task.due_date, task.status)
               const soon = isDueSoon(task.due_date, task.status)
               return (
@@ -65,7 +76,7 @@ export default function TaskListView({
                       value={task.status}
                       onChange={(e) => onPatchTask(task.id, { status: e.target.value })}
                     >
-                      {TASK_STATUSES.map((s) => (
+                      {statusOptions.map((s) => (
                         <option key={s.id} value={s.id}>
                           {s.label}
                         </option>
@@ -106,23 +117,29 @@ export default function TaskListView({
                   <td>
                     <div className="assignee-cell">
                       {task.assignee && <Avatar user={task.assignee} size={22} />}
-                      <select
-                        className="inline-select"
-                        disabled={!canEdit}
-                        value={task.assignee_id || ''}
-                        onChange={(e) =>
-                          onPatchTask(task.id, {
-                            assignee_id: e.target.value ? e.target.value : null,
-                          })
-                        }
-                      >
-                        <option value="">Unassigned</option>
-                        {users.map((u) => (
-                          <option key={u.id} value={u.id}>
-                            {u.name}
-                          </option>
-                        ))}
-                      </select>
+                      {canAssign ? (
+                        <select
+                          className="inline-select"
+                          disabled={!canEdit}
+                          value={task.assignee_id || ''}
+                          onChange={(e) =>
+                            onPatchTask(task.id, {
+                              assignee_id: e.target.value ? e.target.value : null,
+                            })
+                          }
+                        >
+                          <option value="">Unassigned</option>
+                          {users.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="muted-sm">
+                          {task.assignee ? task.assignee.name : 'Unassigned'}
+                        </span>
+                      )}
                     </div>
                   </td>
                   <td>
@@ -139,6 +156,17 @@ export default function TaskListView({
                       <span className="muted-sm">—</span>
                     )}
                   </td>
+                  {isAdmin && (
+                    <td>
+                      {done && task.completed_at ? (
+                        <span className="completed-chip">
+                          {formatTimestamp(task.completed_at)}
+                        </span>
+                      ) : (
+                        <span className="muted-sm">—</span>
+                      )}
+                    </td>
+                  )}
                   <td>
                     <div className="table-progress">
                       {task.checklist_total > 0 && (
@@ -157,6 +185,22 @@ export default function TaskListView({
                       )}
                     </div>
                   </td>
+                  {canEdit && (
+                    <td>
+                      {!done && onCompleteTask ? (
+                        <button
+                          type="button"
+                          className="btn-secondary btn-sm complete-btn"
+                          onClick={() => onCompleteTask(task.id)}
+                        >
+                          <CheckCircle2 size={13} />
+                          <span>Complete</span>
+                        </button>
+                      ) : (
+                        <span className="muted-sm">Done</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               )
             })}

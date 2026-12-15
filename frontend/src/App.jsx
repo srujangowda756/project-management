@@ -3,9 +3,10 @@ import { Menu } from 'lucide-react'
 import { api, getToken, setToken, setUnauthorizedHandler } from './api'
 import AuthView from './components/AuthView'
 import AddUserModal from './components/AddUserModal'
+import AdminTasksView from './components/AdminTasksView'
+import AdminUsersView from './components/AdminUsersView'
 import MyTasksView from './components/MyTasksView'
 import OverviewView from './components/OverviewView'
-import ProfileModal from './components/ProfileModal'
 import ProjectModal from './components/ProjectModal'
 import ProjectWorkspace from './components/ProjectWorkspace'
 import Sidebar from './components/Sidebar'
@@ -21,7 +22,6 @@ export default function App() {
   const [selectedTaskId, setSelectedTaskId] = useState(null)
   const [projectModalState, setProjectModalState] = useState(null) // null | { project?: obj }
   const [addUserOpen, setAddUserOpen] = useState(false)
-  const [profileOpen, setProfileOpen] = useState(false)
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false)
   const [refreshSignal, setRefreshSignal] = useState(0)
   const [theme, setTheme] = useState(() => localStorage.getItem('pm_theme') || 'dark')
@@ -136,6 +136,8 @@ export default function App() {
     return projects.find((p) => p.id === task.project_id) || null
   }, [activeProject, selectedTaskId, dashboard, projects])
 
+  const isAdmin = user?.role === 'admin'
+
   if (booting) {
     return (
       <div className="boot-screen">
@@ -172,7 +174,6 @@ export default function App() {
           setAddUserOpen(true)
           setMobileSidebarOpen(false)
         }}
-        onOpenProfile={() => setProfileOpen(true)}
         onLogout={handleLogout}
         theme={theme}
         onToggleTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
@@ -188,11 +189,37 @@ export default function App() {
             <Menu size={20} />
           </button>
           <span className="mobile-bar-title">
-            {activeProject ? activeProject.name : route.type === 'my-tasks' ? 'My Tasks' : 'Overview'}
+            {activeProject
+              ? activeProject.name
+              : route.type === 'my-tasks'
+                ? 'My Tasks'
+                : route.type === 'admin-users'
+                  ? 'Team & Users'
+                  : route.type === 'admin-tasks'
+                    ? 'All Tasks'
+                    : 'Overview'}
           </span>
         </div>
 
-        {route.type === 'project' && activeProject ? (
+        {isAdmin && route.type === 'admin-users' ? (
+          <AdminUsersView
+            currentUser={user}
+            refreshSignal={refreshSignal}
+            onAddUser={() => setAddUserOpen(true)}
+            onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
+            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+            onWorkspaceChanged={refreshAll}
+          />
+        ) : isAdmin && route.type === 'admin-tasks' ? (
+          <AdminTasksView
+            projects={projects}
+            companyUsers={companyUsers}
+            refreshSignal={refreshSignal}
+            onSelectTask={(taskId) => setSelectedTaskId(taskId)}
+            onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
+            onWorkspaceChanged={refreshAll}
+          />
+        ) : route.type === 'project' && activeProject ? (
           <ProjectWorkspace
             project={activeProject}
             companyUsers={companyUsers}
@@ -206,14 +233,17 @@ export default function App() {
           />
         ) : route.type === 'my-tasks' ? (
           <MyTasksView
+            isAdmin={isAdmin}
             refreshSignal={refreshSignal}
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
+            onChanged={refreshAll}
           />
         ) : (
           <OverviewView
             dashboard={dashboard}
             projects={projects}
+            isAdmin={isAdmin}
             onSelectProject={(projectId) => setRoute({ type: 'project', projectId })}
             onSelectTask={(taskId) => setSelectedTaskId(taskId)}
             onNewProject={() => setProjectModalState({})}
@@ -234,7 +264,7 @@ export default function App() {
         />
       )}
 
-      {projectModalState && (
+      {isAdmin && projectModalState && (
         <ProjectModal
           project={projectModalState.project}
           onClose={() => setProjectModalState(null)}
@@ -242,15 +272,7 @@ export default function App() {
         />
       )}
 
-      {profileOpen && (
-        <ProfileModal
-          user={user}
-          onClose={() => setProfileOpen(false)}
-          onUpdated={(updated) => setUser(updated)}
-        />
-      )}
-
-      {addUserOpen && (
+      {isAdmin && addUserOpen && (
         <AddUserModal
           onClose={() => setAddUserOpen(false)}
           onCreated={() => loadWorkspaceData()}

@@ -1,15 +1,22 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Calendar, CheckSquare, Search } from 'lucide-react'
+import { Calendar, CheckCircle2, CheckSquare, Search } from 'lucide-react'
 import { api } from '../api'
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
   formatShortDate,
+  formatTimestamp,
   getPriorityMeta,
   isOverdue,
 } from '../constants'
 
-export default function MyTasksView({ onSelectTask, onSelectProject, refreshSignal }) {
+export default function MyTasksView({
+  isAdmin = false,
+  onSelectTask,
+  onSelectProject,
+  onChanged,
+  refreshSignal,
+}) {
   const [tasks, setTasks] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -65,10 +72,26 @@ export default function MyTasksView({ onSelectTask, onSelectProject, refreshSign
     try {
       await api.updateTask(taskId, { status: newStatus })
       await load()
+      onChanged?.()
     } catch (err) {
       setError(err.message)
     }
   }
+
+  async function handleComplete(taskId) {
+    setError('')
+    try {
+      await api.completeTask(taskId)
+      await load()
+      onChanged?.()
+    } catch (err) {
+      setError(err.message || 'Could not complete task')
+    }
+  }
+
+  const availableStatuses = isAdmin
+    ? TASK_STATUSES
+    : TASK_STATUSES.filter((s) => s.id !== 'done')
 
   return (
     <div className="page-container">
@@ -91,7 +114,7 @@ export default function MyTasksView({ onSelectTask, onSelectProject, refreshSign
         </div>
         <select value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">All Statuses</option>
-          {TASK_STATUSES.map((s) => (
+          {availableStatuses.map((s) => (
             <option key={s.id} value={s.id}>
               {s.label}
             </option>
@@ -136,11 +159,14 @@ export default function MyTasksView({ onSelectTask, onSelectProject, refreshSign
                   <th>Status</th>
                   <th>Priority</th>
                   <th>Due Date</th>
+                  {isAdmin && <th>Completed Date</th>}
+                  <th>Action</th>
                 </tr>
               </thead>
               <tbody>
                 {tasks.map((task) => {
                   const pri = getPriorityMeta(task.priority)
+                  const done = task.status === 'done'
                   const overdue = isOverdue(task.due_date, task.status)
                   return (
                     <tr key={task.id}>
@@ -173,7 +199,7 @@ export default function MyTasksView({ onSelectTask, onSelectProject, refreshSign
                           value={task.status}
                           onChange={(e) => handleStatusChange(task.id, e.target.value)}
                         >
-                          {TASK_STATUSES.map((s) => (
+                          {availableStatuses.map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.label}
                             </option>
@@ -193,6 +219,31 @@ export default function MyTasksView({ onSelectTask, onSelectProject, refreshSign
                           </span>
                         ) : (
                           <span className="muted-sm">—</span>
+                        )}
+                      </td>
+                      {isAdmin && (
+                        <td>
+                          {done && task.completed_at ? (
+                            <span className="completed-chip">
+                              {formatTimestamp(task.completed_at)}
+                            </span>
+                          ) : (
+                            <span className="muted-sm">—</span>
+                          )}
+                        </td>
+                      )}
+                      <td>
+                        {!done ? (
+                          <button
+                            type="button"
+                            className="btn-secondary btn-sm complete-btn"
+                            onClick={() => handleComplete(task.id)}
+                          >
+                            <CheckCircle2 size={13} />
+                            <span>Complete</span>
+                          </button>
+                        ) : (
+                          <span className="muted-sm">Completed</span>
                         )}
                       </td>
                     </tr>

@@ -1,8 +1,9 @@
 import { useState } from 'react'
-import { Calendar, CheckSquare, MessageSquare, Plus } from 'lucide-react'
+import { Calendar, CheckCircle2, CheckSquare, MessageSquare, Plus } from 'lucide-react'
 import {
   TASK_STATUSES,
   formatShortDate,
+  formatTimestamp,
   getPriorityMeta,
   isDueSoon,
   isOverdue,
@@ -12,15 +13,22 @@ import Avatar from './Avatar'
 export default function KanbanBoard({
   tasks,
   canEdit,
+  canCreateTask = false,
+  isAdmin = false,
   onSelectTask,
   onMoveTask,
   onQuickCreate,
+  onCompleteTask,
 }) {
   const [draggedTaskId, setDraggedTaskId] = useState(null)
   const [dragOverCol, setDragOverCol] = useState(null)
   const [addingCol, setAddingCol] = useState(null)
   const [quickTitle, setQuickTitle] = useState('')
   const [submitting, setSubmitting] = useState(false)
+
+  const columns = isAdmin
+    ? TASK_STATUSES
+    : TASK_STATUSES.filter((col) => col.id !== 'done')
 
   async function handleQuickSubmit(e, statusId) {
     e.preventDefault()
@@ -45,8 +53,8 @@ export default function KanbanBoard({
   }
 
   return (
-    <div className="kanban-board">
-      {TASK_STATUSES.map((col) => {
+    <div className={`kanban-board ${isAdmin ? 'cols-5' : 'cols-4'}`}>
+      {columns.map((col) => {
         const colTasks = tasks.filter((t) => t.status === col.id)
         const isOver = dragOverCol === col.id
 
@@ -71,7 +79,7 @@ export default function KanbanBoard({
                 <span>{col.label}</span>
                 <span className="col-count">{colTasks.length}</span>
               </div>
-              {canEdit && (
+              {canCreateTask && canEdit && (
                 <button
                   type="button"
                   className="btn-icon xs"
@@ -89,6 +97,7 @@ export default function KanbanBoard({
             <div className="kanban-col-cards">
               {colTasks.map((task) => {
                 const pri = getPriorityMeta(task.priority)
+                const done = task.status === 'done'
                 const overdue = isOverdue(task.due_date, task.status)
                 const soon = isDueSoon(task.due_date, task.status)
                 return (
@@ -105,15 +114,30 @@ export default function KanbanBoard({
                   >
                     <div className="task-card-top">
                       <span className="task-key">{task.task_key}</span>
-                      <span
-                        className="priority-tag"
-                        style={{
-                          color: pri.color,
-                          backgroundColor: `${pri.color}1a`,
-                        }}
-                      >
-                        {pri.label}
-                      </span>
+                      <div className="task-card-top-right">
+                        <span
+                          className="priority-tag"
+                          style={{
+                            color: pri.color,
+                            backgroundColor: `${pri.color}1a`,
+                          }}
+                        >
+                          {pri.label}
+                        </span>
+                        {canEdit && !done && onCompleteTask && (
+                          <button
+                            type="button"
+                            className="complete-card-btn"
+                            title="Complete task"
+                            onClick={(e) => {
+                              e.stopPropagation()
+                              onCompleteTask(task.id)
+                            }}
+                          >
+                            <CheckCircle2 size={14} />
+                          </button>
+                        )}
+                      </div>
                     </div>
 
                     <div className="task-card-title">{task.title}</div>
@@ -138,15 +162,22 @@ export default function KanbanBoard({
 
                     <div className="task-card-footer">
                       <div className="task-card-meta">
-                        {task.due_date && (
-                          <span
-                            className={`due-chip ${
-                              overdue ? 'overdue' : soon ? 'due-soon' : ''
-                            }`}
-                          >
-                            <Calendar size={11} />
-                            <span>{formatShortDate(task.due_date)}</span>
+                        {done && task.completed_at ? (
+                          <span className="completed-chip">
+                            <CheckCircle2 size={11} />
+                            <span>{formatTimestamp(task.completed_at)}</span>
                           </span>
+                        ) : (
+                          task.due_date && (
+                            <span
+                              className={`due-chip ${
+                                overdue ? 'overdue' : soon ? 'due-soon' : ''
+                              }`}
+                            >
+                              <Calendar size={11} />
+                              <span>{formatShortDate(task.due_date)}</span>
+                            </span>
+                          )
                         )}
                         {task.checklist_total > 0 && (
                           <span className="meta-count">
@@ -169,7 +200,7 @@ export default function KanbanBoard({
                 )
               })}
 
-              {canEdit && addingCol === col.id && (
+              {canCreateTask && canEdit && addingCol === col.id && (
                 <form
                   onSubmit={(e) => handleQuickSubmit(e, col.id)}
                   className="quick-add-card"

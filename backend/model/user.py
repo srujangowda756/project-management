@@ -20,8 +20,6 @@ class User(Base):
         default=Role.user,
         server_default="user",
     )
-    profile_photo_id = Column(Uuid(as_uuid=True), nullable=True)
-
     created_at = Column(
         DateTime(timezone=True),
         nullable=False,

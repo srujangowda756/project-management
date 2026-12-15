@@ -6,6 +6,7 @@ export default function AddUserModal({ onClose, onCreated }) {
   const [name, setName] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [role, setRole] = useState('user')
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [createdUser, setCreatedUser] = useState(null)
@@ -20,11 +21,13 @@ export default function AddUserModal({ onClose, onCreated }) {
         name: name.trim(),
         email: email.trim(),
         password,
+        role,
       })
       setCreatedUser(user)
       setName('')
       setEmail('')
       setPassword('')
+      setRole('user')
       onCreated?.(user)
     } catch (err) {
       setError(err.message || 'Could not add user')
@@ -83,6 +86,15 @@ export default function AddUserModal({ onClose, onCreated }) {
               onChange={(e) => setPassword(e.target.value)}
               placeholder="At least 8 characters"
             />
+          </label>
+
+          <label className="field">
+            <span>Role</span>
+            <select value={role} onChange={(e) => setRole(e.target.value)}>
+              <option value="user">User (team member)</option>
+              <option value="moderator">Moderator</option>
+              <option value="admin">Admin (manage users &amp; assign tasks)</option>
+            </select>
           </label>
 
           {error && <div className="alert-error">{error}</div>}

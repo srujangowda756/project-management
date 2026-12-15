@@ -142,6 +142,8 @@ class TaskResponse(BaseModel):
     position: int
     due_date: Optional[date]
     assignee_id: Optional[uuid.UUID]
+    assignee_time: Optional[datetime] = None
+    completed_at: Optional[datetime] = None
     creator_id: uuid.UUID
     assignee: Optional[UserSummary] = None
     creator: UserSummary

@@ -43,8 +43,9 @@ export default function ProjectWorkspace({
 
   const [newTaskModalOpen, setNewTaskModalOpen] = useState(false)
 
+  const isAdmin = currentUser?.role === 'admin'
   const canEdit = project.my_role !== 'viewer'
-  const canManageProject = project.my_role === 'owner' || project.my_role === 'admin'
+  const canManageProject = isAdmin
 
   const fetchProjectTasks = useCallback(async () => {
     const params = {
@@ -135,6 +136,16 @@ export default function ProjectWorkspace({
     }
   }
 
+  async function handleCompleteTask(taskId) {
+    try {
+      await api.completeTask(taskId)
+      await loadTasks()
+      onProjectsChanged()
+    } catch (err) {
+      setError(err.message)
+    }
+  }
+
   const statusMeta = getProjectStatusMeta(project.status)
 
   return (
@@ -180,7 +191,7 @@ export default function ProjectWorkspace({
               <span>Edit</span>
             </button>
           )}
-          {canEdit && (
+          {isAdmin && (
             <button
               type="button"
               className="btn-primary"
@@ -301,9 +312,12 @@ export default function ProjectWorkspace({
         <KanbanBoard
           tasks={tasks}
           canEdit={canEdit}
+          canCreateTask={isAdmin}
+          isAdmin={isAdmin}
           onSelectTask={onSelectTask}
           onMoveTask={handleMoveTask}
           onQuickCreate={handleQuickCreate}
+          onCompleteTask={handleCompleteTask}
         />
       ) : (
         <TaskListView
@@ -314,12 +328,15 @@ export default function ProjectWorkspace({
               : project.members.map((m) => m.user)
           }
           canEdit={canEdit}
+          canAssign={isAdmin}
+          isAdmin={isAdmin}
           onSelectTask={onSelectTask}
           onPatchTask={handlePatchTask}
+          onCompleteTask={handleCompleteTask}
         />
       )}
 
-      {newTaskModalOpen && (
+      {isAdmin && newTaskModalOpen && (
         <TaskModal
           project={project}
           users={

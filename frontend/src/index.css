@@ -503,15 +503,29 @@ textarea:focus {
 .user-pill:hover {
   background: var(--bg-hover);
 }
+.user-pill.static:hover {
+  background: transparent;
+}
 .user-pill-info {
   min-width: 0;
 }
 .user-pill-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-weight: 600;
   font-size: 13px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+.admin-tag {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .user-pill-email {
   font-size: 11px;
@@ -956,6 +970,9 @@ textarea:focus {
   padding-bottom: 12px;
   align-items: start;
 }
+.kanban-board.cols-4 {
+  grid-template-columns: repeat(4, minmax(245px, 1fr));
+}
 
 .kanban-column {
   background: var(--bg-elevated);
@@ -1026,6 +1043,27 @@ textarea:focus {
   display: flex;
   align-items: center;
   justify-content: space-between;
+}
+.task-card-top-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.complete-card-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: transparent;
+  color: var(--text-muted);
+}
+.complete-card-btn:hover {
+  border-color: var(--success);
+  background: var(--success-soft);
+  color: var(--success);
 }
 .priority-tag {
   font-size: 11px;
@@ -1533,6 +1571,116 @@ textarea:focus {
   padding: 36px;
   text-align: center;
   color: var(--text-muted);
+}
+
+/* Admin Console & Completion UI */
+.admin-users-list {
+  display: grid;
+  gap: 16px;
+}
+.admin-user-card {
+  display: grid;
+  gap: 16px;
+}
+.admin-user-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.admin-user-title-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.admin-user-stats {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.stat-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--bg-input);
+  border: 1px solid var(--border);
+}
+.stat-pill.done {
+  background: var(--success-soft);
+  color: var(--success);
+  border-color: transparent;
+}
+.stat-pill.overdue {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: transparent;
+}
+.admin-user-section {
+  display: grid;
+  gap: 8px;
+}
+.admin-project-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.compact-table th,
+.compact-table td {
+  padding: 8px;
+}
+.completed-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--success-soft);
+  color: var(--success);
+}
+.complete-btn:hover {
+  border-color: var(--success);
+  color: var(--success);
+  background: var(--success-soft);
+}
+.completion-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--success-soft);
+  color: var(--success);
+  font-size: 13px;
+  font-weight: 500;
+}
+.detail-header-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+.user-dir-link {
+  border: none;
+  background: transparent;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+}
+.user-dir-link:hover {
+  color: var(--accent);
+}
+.user-dir-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 @media (max-width: 1024px) {

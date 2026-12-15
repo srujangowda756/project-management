@@ -37,20 +37,12 @@ class Project(Base):
         default=ProjectStatus.active,
         server_default="active",
     )
-    owner_id = Column(
-        Uuid(as_uuid=True),
-        ForeignKey("users.id", ondelete="CASCADE"),
-        nullable=False,
-        index=True,
-    )
     due_date = Column(Date, nullable=True)
-    task_counter = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(DateTime(timezone=True), nullable=False, default=_utcnow)
     updated_at = Column(
         DateTime(timezone=True), nullable=False, default=_utcnow, onupdate=_utcnow
     )
 
-    owner = relationship("User", foreign_keys=[owner_id])
     members = relationship(
         "ProjectMember",
         back_populates="project",

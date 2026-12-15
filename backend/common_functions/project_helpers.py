@@ -28,13 +28,13 @@ ROLE_RANK: dict[ProjectRole, int] = {
 
 
 def resolve_project_role(project: Project, user: User) -> ProjectRole:
-    if project.owner_id == user.id:
-        return ProjectRole.owner
     membership = next((m for m in project.members if m.user_id == user.id), None)
+    if user.role == Role.admin:
+        if membership is not None and membership.role == ProjectRole.owner:
+            return ProjectRole.owner
+        return ProjectRole.admin
     if membership is not None:
         return membership.role
-    if user.role == Role.admin:
-        return ProjectRole.admin
     return ProjectRole.member
 
 
@@ -108,7 +108,6 @@ async def build_project_summaries(
                 description=project.description,
                 color=project.color,
                 status=project.status,
-                owner_id=project.owner_id,
                 due_date=project.due_date,
                 created_at=project.created_at,
                 updated_at=project.updated_at,
@@ -179,6 +178,8 @@ async def serialize_tasks(
                 position=task.position,
                 due_date=task.due_date,
                 assignee_id=task.assignee_id,
+                assignee_time=task.assignee_time,
+                completed_at=task.completed_at,
                 creator_id=task.creator_id,
                 assignee=(
                     UserSummary.model_validate(task.assignee)

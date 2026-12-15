@@ -78,15 +78,12 @@ export const api = {
   // Auth & User
   login: (data) => request('/user/login', { method: 'POST', body: data }),
   getMe: () => request('/user/me'),
-  updateMe: (data) => request('/user/me', { method: 'PATCH', body: data }),
-  uploadPhoto: (file) => {
-    const fd = new FormData()
-    fd.append('file', file)
-    return request('/user/me/photo', { method: 'PUT', body: fd, isFormData: true })
-  },
   searchUsers: (q) => request('/projects/users/search', { params: { q } }),
 
   // Admin
+  adminListUsers: (params) => request('/admin/users', { params }),
+  adminGetUser: (userId) => request(`/admin/users/${userId}`),
+  adminListTasks: (params) => request('/admin/tasks', { params }),
   adminAddUser: (data) => request('/admin/add-new-user', { method: 'POST', body: data }),
   adminRemoveUser: (id) =>
     request('/admin/remove-user', { method: 'POST', params: { id } }),
@@ -123,6 +120,7 @@ export const api = {
   getTask: (taskId) => request(`/tasks/${taskId}`),
   updateTask: (taskId, data) => request(`/tasks/${taskId}`, { method: 'PATCH', body: data }),
   moveTask: (taskId, data) => request(`/tasks/${taskId}/move`, { method: 'PATCH', body: data }),
+  completeTask: (taskId) => request(`/tasks/${taskId}/complete`, { method: 'POST' }),
   deleteTask: (taskId) => request(`/tasks/${taskId}`, { method: 'DELETE' }),
 
   // Checklist

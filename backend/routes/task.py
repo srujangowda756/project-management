@@ -14,7 +14,7 @@ from common_functions.project_helpers import (
 )
 from core.auth import get_current_user
 from database import get_db
-from model.enum import ProjectRole, TaskPriority, TaskStatus
+from model.enum import ProjectRole, Role, TaskPriority, TaskStatus
 from model.project import Label, Project
 from model.task import Task, TaskChecklistItem, TaskComment
 from model.user import User
@@ -33,6 +33,20 @@ from schema.task import (
 )
 
 route = APIRouter(tags=["tasks"])
+
+
+def _require_admin(user: User, detail: str) -> None:
+    if user.role != Role.admin:
+        raise HTTPException(status_code=403, detail=detail)
+
+
+def _apply_status_transition(task: Task, new_status: TaskStatus) -> None:
+    if new_status == TaskStatus.done:
+        if task.status != TaskStatus.done or task.completed_at is None:
+            task.completed_at = datetime.now(tz=timezone.utc)
+    else:
+        task.completed_at = None
+    task.status = new_status
 
 
 async def _validate_assignee_and_labels(
@@ -105,6 +119,8 @@ async def list_my_tasks(
     )
     if status is not None:
         stmt = stmt.where(Task.status == status)
+    if current_user.role != Role.admin:
+        stmt = stmt.where(Task.status != TaskStatus.done)
     if priority is not None:
         stmt = stmt.where(Task.priority == priority)
     if overdue is True:
@@ -150,6 +166,8 @@ async def list_project_tasks(
     )
     if status is not None:
         stmt = stmt.where(Task.status == status)
+    if current_user.role != Role.admin:
+        stmt = stmt.where(Task.status != TaskStatus.done)
     if priority is not None:
         stmt = stmt.where(Task.priority == priority)
     if unassigned:
@@ -180,6 +198,7 @@ async def create_task(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    _require_admin(current_user, "only admins can create tasks")
     project, _ = await require_project_access(
         db, project_id, current_user, min_role=ProjectRole.member
     )
@@ -196,11 +215,19 @@ async def create_task(
         )
     ).scalar_one()
 
-    project.task_counter += 1
-    project.updated_at = datetime.now(tz=timezone.utc)
+    max_num = (
+        await db.execute(
+            select(func.coalesce(func.max(Task.task_number), 0)).where(
+                Task.project_id == project_id,
+            )
+        )
+    ).scalar_one()
+
+    now = datetime.now(tz=timezone.utc)
+    project.updated_at = now
     task = Task(
         project_id=project.id,
-        task_number=project.task_counter,
+        task_number=max_num + 1,
         title=data.title,
         description=data.description,
         status=data.status,
@@ -208,6 +235,8 @@ async def create_task(
         position=max_pos + 1,
         due_date=data.due_date,
         assignee_id=data.assignee_id,
+        assignee_time=now if data.assignee_id is not None else None,
+        completed_at=now if data.status == TaskStatus.done else None,
         creator_id=current_user.id,
         labels=resolved_labels or [],
     )
@@ -228,6 +257,8 @@ async def get_task(
     task, _, _ = await _load_task_for_member(
         db, task_id, current_user, include_comments=True
     )
+    if task.status == TaskStatus.done and current_user.role != Role.admin:
+        raise HTTPException(status_code=404, detail="task not found")
     base = (await serialize_tasks(db, [task]))[0]
     comments = [
         CommentResponse(
@@ -256,6 +287,9 @@ async def update_task(
     )
 
     fields_set = data.model_fields_set
+    assignee_changed = "assignee_id" in fields_set and data.assignee_id != task.assignee_id
+    if assignee_changed:
+        _require_admin(current_user, "only admins can assign tasks")
     assignee_to_check = data.assignee_id if "assignee_id" in fields_set else None
     labels_to_check = data.label_ids if "label_ids" in fields_set else None
 
@@ -263,9 +297,17 @@ async def update_task(
         db, project, assignee_to_check, labels_to_check
     )
 
-    for field in ("title", "description", "status", "priority", "position", "due_date", "assignee_id"):
+    for field in ("title", "description", "priority", "position", "due_date", "assignee_id"):
         if field in fields_set:
             setattr(task, field, getattr(data, field))
+
+    if "status" in fields_set and data.status is not None:
+        _apply_status_transition(task, data.status)
+
+    if assignee_changed:
+        task.assignee_time = (
+            datetime.now(tz=timezone.utc) if data.assignee_id is not None else None
+        )
 
     if resolved_labels is not None:
         task.labels = resolved_labels
@@ -307,11 +349,29 @@ async def move_task(
 
     insert_at = min(data.position, len(siblings))
     ordered = list(siblings)
-    task.status = data.status
+    _apply_status_transition(task, data.status)
     ordered.insert(insert_at, task)
     for idx, item in enumerate(ordered):
         item.position = idx
 
+    project.updated_at = datetime.now(tz=timezone.utc)
+    await db.commit()
+
+    loaded = await load_task_with_relations(db, task.id)
+    assert loaded is not None
+    return (await serialize_tasks(db, [loaded]))[0]
+
+
+@route.post("/tasks/{task_id}/complete", response_model=TaskResponse)
+async def complete_task(
+    task_id: uuid.UUID,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    task, project, _ = await _load_task_for_member(
+        db, task_id, current_user, min_role=ProjectRole.member
+    )
+    _apply_status_transition(task, TaskStatus.done)
     project.updated_at = datetime.now(tz=timezone.utc)
     await db.commit()
 
@@ -326,6 +386,7 @@ async def delete_task(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    _require_admin(current_user, "only admins can delete tasks")
     task, _, _ = await _load_task_for_member(
         db, task_id, current_user, min_role=ProjectRole.member
     )

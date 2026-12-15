@@ -7,9 +7,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from sqlalchemy.orm import DeclarativeBase
-
 from core.config import settings
-
 
 def _build_engine():
     url = make_url(settings.DATABASE_URL)

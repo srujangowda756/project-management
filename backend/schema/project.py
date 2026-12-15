@@ -3,9 +3,8 @@ import uuid
 from datetime import date, datetime
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field, computed_field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator
 
-from core.storage import profile_keys, signed_url
 from model.enum import ProjectRole, ProjectStatus
 
 HEX_COLOR_REGEX = re.compile(r"^#[0-9a-fA-F]{6}$")
@@ -37,14 +36,6 @@ class UserSummary(BaseModel):
     id: uuid.UUID
     name: str
     email: str
-    profile_photo_id: Optional[uuid.UUID] = Field(default=None, exclude=True)
-
-    @computed_field
-    @property
-    def profile_photo_thumb_url(self) -> Optional[str]:
-        if self.profile_photo_id is None:
-            return None
-        return signed_url(profile_keys(self.profile_photo_id)[1])
 
     model_config = {"from_attributes": True}
 
@@ -220,7 +211,6 @@ class ProjectSummaryResponse(BaseModel):
     description: Optional[str]
     color: str
     status: ProjectStatus
-    owner_id: uuid.UUID
     due_date: Optional[date]
     created_at: datetime
     updated_at: datetime

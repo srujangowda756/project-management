@@ -2,11 +2,13 @@ import {
   CheckSquare,
   FolderKanban,
   LayoutDashboard,
+  ListChecks,
   LogOut,
   Moon,
   Plus,
   Sun,
   UserPlus,
+  Users,
 } from 'lucide-react'
 import Avatar from './Avatar'
 
@@ -17,11 +19,12 @@ export default function Sidebar({
   onNavigate,
   onNewProject,
   onAddUser,
-  onOpenProfile,
   onLogout,
   theme,
   onToggleTheme,
 }) {
+  const isAdmin = user.role === 'admin'
+
   return (
     <aside className="sidebar">
       <div className="sidebar-top">
@@ -44,12 +47,14 @@ export default function Sidebar({
         </button>
       </div>
 
-      <div className="sidebar-cta">
-        <button type="button" className="btn-primary btn-full" onClick={onNewProject}>
-          <Plus size={16} />
-          <span>New Project</span>
-        </button>
-      </div>
+      {isAdmin && (
+        <div className="sidebar-cta">
+          <button type="button" className="btn-primary btn-full" onClick={onNewProject}>
+            <Plus size={16} />
+            <span>New Project</span>
+          </button>
+        </div>
+      )}
 
       <nav className="sidebar-nav">
         <button
@@ -68,13 +73,38 @@ export default function Sidebar({
           <CheckSquare size={16} />
           <span>My Tasks</span>
         </button>
-        <button type="button" className="nav-item" onClick={onAddUser}>
-          <UserPlus size={16} />
-          <span>Add User</span>
-        </button>
       </nav>
 
       <div className="sidebar-sections">
+        {isAdmin && (
+          <div className="sidebar-section">
+            <div className="section-label">
+              <Users size={12} />
+              <span>Admin Console</span>
+            </div>
+            <button
+              type="button"
+              className={`nav-item ${activeRoute.type === 'admin-users' ? 'active' : ''}`}
+              onClick={() => onNavigate({ type: 'admin-users' })}
+            >
+              <Users size={16} />
+              <span>Team &amp; Users</span>
+            </button>
+            <button
+              type="button"
+              className={`nav-item ${activeRoute.type === 'admin-tasks' ? 'active' : ''}`}
+              onClick={() => onNavigate({ type: 'admin-tasks' })}
+            >
+              <ListChecks size={16} />
+              <span>All Tasks</span>
+            </button>
+            <button type="button" className="nav-item" onClick={onAddUser}>
+              <UserPlus size={16} />
+              <span>Add User</span>
+            </button>
+          </div>
+        )}
+
         <div className="sidebar-section">
           <div className="section-label">
             <FolderKanban size={12} />
@@ -106,13 +136,16 @@ export default function Sidebar({
       </div>
 
       <div className="sidebar-footer">
-        <button type="button" className="user-pill" onClick={onOpenProfile}>
+        <div className="user-pill static">
           <Avatar user={user} size={32} />
           <div className="user-pill-info">
-            <div className="user-pill-name">{user.name}</div>
+            <div className="user-pill-name">
+              <span>{user.name}</span>
+              {isAdmin && <span className="admin-tag">Admin</span>}
+            </div>
             <div className="user-pill-email">{user.email}</div>
           </div>
-        </button>
+        </div>
         <button
           type="button"
           className="btn-icon"

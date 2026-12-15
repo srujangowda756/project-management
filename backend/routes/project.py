@@ -13,9 +13,9 @@ from common_functions.project_helpers import (
     require_project_access,
     serialize_tasks,
 )
-from core.auth import get_current_user
+from core.auth import get_current_user, require_role
 from database import get_db
-from model.enum import ProjectRole, ProjectStatus, TaskPriority, TaskStatus
+from model.enum import ProjectRole, ProjectStatus, Role, TaskPriority, TaskStatus
 from model.project import Label, Project, ProjectMember
 from model.task import Task
 from model.user import User
@@ -164,7 +164,7 @@ async def list_projects(
 @route.post("", status_code=201, response_model=ProjectSummaryResponse)
 async def create_project(
     data: ProjectCreate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(Role.admin)),
     db: AsyncSession = Depends(get_db),
 ):
     project_key = data.key or derive_project_key(data.name)
@@ -174,7 +174,6 @@ async def create_project(
         description=data.description,
         color=data.color,
         status=data.status,
-        owner_id=current_user.id,
         due_date=data.due_date,
     )
     db.add(project)
@@ -208,7 +207,7 @@ async def get_project(
 async def update_project(
     project_id: uuid.UUID,
     data: ProjectUpdate,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(Role.admin)),
     db: AsyncSession = Depends(get_db),
 ):
     project, _ = await require_project_access(
@@ -226,11 +225,11 @@ async def update_project(
 @route.delete("/{project_id}", status_code=204)
 async def delete_project(
     project_id: uuid.UUID,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(require_role(Role.admin)),
     db: AsyncSession = Depends(get_db),
 ):
     project, _ = await require_project_access(
-        db, project_id, current_user, min_role=ProjectRole.owner
+        db, project_id, current_user, min_role=ProjectRole.admin
     )
     await db.delete(project)
     await db.commit()

@@ -18,6 +18,7 @@ import Avatar from './Avatar'
 export default function OverviewView({
   dashboard,
   projects,
+  isAdmin = false,
   onSelectProject,
   onSelectTask,
   onNewProject,
@@ -41,10 +42,12 @@ export default function OverviewView({
             Track progress across all company projects at a glance.
           </p>
         </div>
-        <button type="button" className="btn-primary" onClick={onNewProject}>
-          <Plus size={16} />
-          <span>New Project</span>
-        </button>
+        {isAdmin && (
+          <button type="button" className="btn-primary" onClick={onNewProject}>
+            <Plus size={16} />
+            <span>New Project</span>
+          </button>
+        )}
       </div>
 
       <div className="kpi-grid">
@@ -101,11 +104,17 @@ export default function OverviewView({
             <div className="empty-state">
               <FolderKanban size={28} />
               <h3>No projects yet</h3>
-              <p>Create a project to organize tasks on a Kanban board or list.</p>
-              <button type="button" className="btn-primary" onClick={onNewProject}>
-                <Plus size={15} />
-                <span>Create Project</span>
-              </button>
+              <p>
+                {isAdmin
+                  ? 'Create a project to organize tasks on a Kanban board or list.'
+                  : 'Projects created by an admin will appear here.'}
+              </p>
+              {isAdmin && (
+                <button type="button" className="btn-primary" onClick={onNewProject}>
+                  <Plus size={15} />
+                  <span>Create Project</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="project-cards">

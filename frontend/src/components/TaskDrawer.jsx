@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
+  CheckCircle2,
   CheckSquare,
   MessageSquare,
   Plus,
@@ -164,6 +165,25 @@ export default function TaskDrawer({
     }
   }
 
+  async function handleCompleteTask() {
+    if (!canEdit) return
+    setSaving(true)
+    setError('')
+    try {
+      await api.completeTask(taskId)
+      onChanged?.()
+      if (!isAdmin) {
+        onClose()
+      } else {
+        await loadTask()
+      }
+    } catch (err) {
+      setError(err.message || 'Could not complete task')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function handleDeleteTask() {
     if (!window.confirm('Delete this task permanently?')) return
     try {
@@ -175,6 +195,7 @@ export default function TaskDrawer({
     }
   }
 
+  const isAdmin = currentUser?.role === 'admin'
   const assignableUsers =
     companyUsers.length > 0 ? companyUsers : projectMembers.map((m) => m.user)
   const labels = projectLabels.length > 0 ? projectLabels : task?.labels || []
@@ -201,7 +222,18 @@ export default function TaskDrawer({
             )}
           </div>
           <div className="drawer-actions">
-            {canEdit && task && (
+            {canEdit && task && task.status !== 'done' && (
+              <button
+                type="button"
+                className="btn-primary btn-sm"
+                disabled={saving}
+                onClick={handleCompleteTask}
+              >
+                <CheckCircle2 size={14} />
+                <span>Complete</span>
+              </button>
+            )}
+            {isAdmin && canEdit && task && (
               <button
                 type="button"
                 className="btn-icon danger"
@@ -226,6 +258,12 @@ export default function TaskDrawer({
         ) : task ? (
           <div className="drawer-body">
             {error && <div className="alert-error">{error}</div>}
+            {task.status === 'done' && task.completed_at && (
+              <div className="completion-banner">
+                <CheckCircle2 size={16} />
+                <span>Completed on {formatTimestamp(task.completed_at)}</span>
+              </div>
+            )}
 
             <input
               type="text"
@@ -268,10 +306,10 @@ export default function TaskDrawer({
               </label>
 
               <label className="field">
-                <span>Assignee</span>
+                <span>Assignee {!isAdmin && '(Admin only)'}</span>
                 <select
                   value={task.assignee_id || ''}
-                  disabled={!canEdit || saving}
+                  disabled={!canEdit || !isAdmin || saving}
                   onChange={(e) =>
                     patchTask({ assignee_id: e.target.value ? e.target.value : null })
                   }
@@ -287,6 +325,11 @@ export default function TaskDrawer({
                       <option value={task.assignee.id}>{task.assignee.name}</option>
                     )}
                 </select>
+                {task.assignee && task.assignee_time && (
+                  <span className="muted-sm">
+                    Assigned {formatTimestamp(task.assignee_time)}
+                  </span>
+                )}
               </label>
 
               <label className="field">

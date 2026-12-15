@@ -77,6 +77,8 @@ class Task(Base):
         nullable=True,
         index=True,
     )
+    assignee_time = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True, index=True)
     creator_id = Column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),

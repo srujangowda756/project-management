@@ -21,9 +21,9 @@ export default function ProjectTeamLabels({
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
-  const canManageTeam = project.my_role === 'owner' || project.my_role === 'admin'
+  const isAdmin = currentUser?.role === 'admin'
+  const canManageTeam = isAdmin || project.my_role === 'owner' || project.my_role === 'admin'
   const canManageLabels = project.my_role !== 'viewer'
-  const isOwner = project.my_role === 'owner'
 
   async function handleSearchUsers(value) {
     setSearchTerm(value)
@@ -113,7 +113,7 @@ export default function ProjectTeamLabels({
             <Users size={17} />
             <h2>Project Roles ({project.members.length})</h2>
           </div>
-          {canManageTeam && (
+          {isAdmin && (
             <button type="button" className="btn-secondary btn-sm" onClick={onEditProject}>
               Edit Project Details
             </button>
@@ -193,7 +193,7 @@ export default function ProjectTeamLabels({
               </button>
             </form>
 
-            {onAddUser && (
+            {onAddUser && currentUser.role === 'admin' && (
               <div className="invite-footer-row">
                 <span className="muted-sm">Person not registered yet?</span>
                 <button type="button" className="btn-link" onClick={onAddUser}>
@@ -323,7 +323,7 @@ export default function ProjectTeamLabels({
           </div>
         </section>
 
-        {isOwner && (
+        {isAdmin && (
           <section className="panel danger-panel">
             <h3>Danger Zone</h3>
             <p className="muted-sm">

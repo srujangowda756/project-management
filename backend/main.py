@@ -26,7 +26,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Project Management API",
     description="Personal and team project management backend",
-    version="1.0.0",
+    version="1.0.3",
     lifespan=lifespan,
 )
 
