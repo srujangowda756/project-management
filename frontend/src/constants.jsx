@@ -20,6 +20,19 @@ export const PROJECT_STATUSES = [
   { id: "archived", label: "Archived", color: "#64748b" },
 ];
 
+export const BUG_STATUSES = [
+  { id: "open", label: "Open", color: "#ef4444" },
+  { id: "resolved", label: "Resolved", color: "#10b981" },
+  { id: "retesting", label: "Retesting", color: "#f59e0b" },
+];
+
+export const BUG_SEVERITIES = [
+  { id: "critical", label: "Critical", color: "#ef4444" },
+  { id: "high", label: "High", color: "#f97316" },
+  { id: "medium", label: "Medium", color: "#eab308" },
+  { id: "low", label: "Low", color: "#64748b" },
+];
+
 export function getStatusMeta(status) {
   return TASK_STATUSES.find((s) => s.id === status) || TASK_STATUSES[1];
 }
@@ -30,6 +43,14 @@ export function getPriorityMeta(priority) {
 
 export function getProjectStatusMeta(status) {
   return PROJECT_STATUSES.find((s) => s.id === status) || PROJECT_STATUSES[0];
+}
+
+export function getBugStatusMeta(status) {
+  return BUG_STATUSES.find((s) => s.id === status) || BUG_STATUSES[0];
+}
+
+export function getBugSeverityMeta(severity) {
+  return BUG_SEVERITIES.find((s) => s.id === severity) || BUG_SEVERITIES[2];
 }
 
 export function getInitials(name) {

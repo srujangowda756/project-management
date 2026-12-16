@@ -90,6 +90,8 @@ export const api = {
   adminListUsers: (params) => request("/admin/users", { params }),
   adminGetUser: (userId, params) =>
     request(`/admin/users/${userId}`, { params }),
+  adminGetUserActivities: (userId, params) =>
+    request(`/admin/users/${userId}/activities`, { params }),
   adminListTasks: (params) => request("/admin/tasks", { params }),
   adminAddUser: (data) =>
     request("/admin/add-new-user", { method: "POST", body: data }),
@@ -118,6 +120,21 @@ export const api = {
   completeTask: (taskId) =>
     request(`/tasks/${taskId}/complete`, { method: "POST" }),
   deleteTask: (taskId) => request(`/tasks/${taskId}`, { method: "DELETE" }),
+
+  // Bugs
+  listProjectBugs: (projectId, params) => request(`/projects/${projectId}/bugs`, { params }),
+  createBug: (projectId, data) =>
+    request(`/projects/${projectId}/bugs`, { method: 'POST', body: data }),
+  getBug: (bugId) => request(`/bugs/${bugId}`),
+  updateBug: (bugId, data) => request(`/bugs/${bugId}`, { method: 'PATCH', body: data }),
+  resolveBug: (bugId) => request(`/bugs/${bugId}/resolve`, { method: 'POST' }),
+  retestBug: (bugId) => request(`/bugs/${bugId}/retest`, { method: 'POST' }),
+  reopenBug: (bugId) => request(`/bugs/${bugId}/reopen`, { method: 'POST' }),
+  deleteBug: (bugId) => request(`/bugs/${bugId}`, { method: 'DELETE' }),
+  addBugComment: (bugId, content) =>
+    request(`/bugs/${bugId}/comments`, { method: 'POST', body: { content } }),
+  deleteBugComment: (bugId, commentId) =>
+    request(`/bugs/${bugId}/comments/${commentId}`, { method: 'DELETE' }),
 
   // Notes
   listNotes: (params) => request("/notes", { params }),

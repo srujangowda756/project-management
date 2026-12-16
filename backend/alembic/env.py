@@ -5,6 +5,8 @@ from alembic import context
 from sqlalchemy.engine import Connection
 
 from database import Base, engine
+import model.activity
+import model.bug
 import model.note
 import model.user
 import model.project

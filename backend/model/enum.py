@@ -27,3 +27,16 @@ class TaskPriority(str, enum.Enum):
     medium = "medium"
     high = "high"
     urgent = "urgent"
+
+
+class BugStatus(str, enum.Enum):
+    open = "open"
+    resolved = "resolved"
+    retesting = "retesting"
+
+
+class BugSeverity(str, enum.Enum):
+    low = "low"
+    medium = "medium"
+    high = "high"
+    critical = "critical"

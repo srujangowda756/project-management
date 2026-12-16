@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timezone
+import model.bug
 
 from sqlalchemy import (
     Column,
@@ -53,6 +54,12 @@ class Project(Base):
 
     tasks = relationship(
         "Task",
+        back_populates="project",
+        cascade="all, delete-orphan",
+        passive_deletes=True,
+    )
+    bugs = relationship(
+        "Bug",
         back_populates="project",
         cascade="all, delete-orphan",
         passive_deletes=True,

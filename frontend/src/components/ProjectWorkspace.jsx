@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from 'react'
 import {
+  Bug,
   Check,
   Copy,
   ExternalLink,
@@ -13,7 +14,13 @@ import {
   X,
 } from 'lucide-react'
 import { api } from '../api'
-import { TASK_PRIORITIES, TASK_STATUSES, getProjectStatusMeta } from '../constants'
+import {
+  BUG_SEVERITIES,
+  BUG_STATUSES,
+  TASK_PRIORITIES,
+  TASK_STATUSES,
+  getProjectStatusMeta,
+} from '../constants'
 import { formatLinkHost, getLinkTypeIcon } from '../linkIcons'
 import { useDebouncedValue } from '../useDebouncedValue'
 import LinksEditor from './LinksEditor'
@@ -21,6 +28,9 @@ import LinksEditor from './LinksEditor'
 const ProjectOverviewTab = lazy(() => import('./ProjectOverviewTab'))
 const TaskListView = lazy(() => import('./TaskListView'))
 const TaskModal = lazy(() => import('./TaskModal'))
+const BugListTab = lazy(() => import('./BugListTab'))
+const BugModal = lazy(() => import('./BugModal'))
+const BugDrawer = lazy(() => import('./BugDrawer'))
 
 const PAGE_SIZE = 25
 
@@ -33,6 +43,7 @@ export default function ProjectWorkspace({
   onEditProject,
   onRefreshProject,
   onNotify,
+  onConfirm,
 }) {
   const [view, setView] = useState('overview')
   const [overview, setOverview] = useState(null)
@@ -58,6 +69,20 @@ export default function ProjectWorkspace({
   const [draftLinks, setDraftLinks] = useState({})
   const [savingLinks, setSavingLinks] = useState(false)
   const [copiedLinkKey, setCopiedLinkKey] = useState(null)
+
+  // Bugs tab state
+  const [bugs, setBugs] = useState([])
+  const [bugCounts, setBugCounts] = useState({ total: 0, open: 0, resolved: 0, retesting: 0 })
+  const [bugsLoading, setBugsLoading] = useState(false)
+  const [loadingMoreBugs, setLoadingMoreBugs] = useState(false)
+  const [hasMoreBugs, setHasMoreBugs] = useState(false)
+  const [actingBugId, setActingBugId] = useState(null)
+  const [bugQ, setBugQ] = useState('')
+  const debouncedBugQ = useDebouncedValue(bugQ, 250)
+  const [bugStatusFilter, setBugStatusFilter] = useState('')
+  const [bugSeverityFilter, setBugSeverityFilter] = useState('')
+  const [newBugModalOpen, setNewBugModalOpen] = useState(false)
+  const [selectedBugId, setSelectedBugId] = useState(null)
 
   const isAdmin = currentUser?.role === 'admin'
   const canEdit = true
@@ -129,6 +154,42 @@ export default function ProjectWorkspace({
     [project.id, buildTaskParams]
   )
 
+  const buildBugParams = useCallback(
+    (offset = 0, limit = PAGE_SIZE) => ({
+      q: debouncedBugQ.trim() || undefined,
+      status: bugStatusFilter || undefined,
+      severity: bugSeverityFilter || undefined,
+      limit,
+      offset,
+    }),
+    [debouncedBugQ, bugStatusFilter, bugSeverityFilter]
+  )
+
+  const loadBugs = useCallback(
+    async (limitOverride) => {
+      const limit = Math.min(100, Math.max(PAGE_SIZE, limitOverride || PAGE_SIZE))
+      setBugsLoading(true)
+      try {
+        const data = await api.listProjectBugs(project.id, buildBugParams(0, limit))
+        const list = data.bugs || []
+        setBugs(list)
+        setBugCounts({
+          total: data.total_count ?? list.length,
+          open: data.open_count ?? 0,
+          resolved: data.resolved_count ?? 0,
+          retesting: data.retesting_count ?? 0,
+        })
+        setHasMoreBugs(list.length === limit)
+        setError('')
+      } catch (err) {
+        setError(err.message || 'Could not load bugs')
+      } finally {
+        setBugsLoading(false)
+      }
+    },
+    [project.id, buildBugParams]
+  )
+
   useEffect(() => {
     if (view !== 'overview') return
     let cancelled = false
@@ -174,6 +235,62 @@ export default function ProjectWorkspace({
     }
   }, [project.id, view, buildTaskParams, refreshSignal])
 
+  useEffect(() => {
+    if (view !== 'bugs') return
+    let cancelled = false
+    api
+      .listProjectBugs(project.id, buildBugParams(0, PAGE_SIZE))
+      .then((data) => {
+        if (!cancelled) {
+          const list = data.bugs || []
+          setBugs(list)
+          setBugCounts({
+            total: data.total_count ?? list.length,
+            open: data.open_count ?? 0,
+            resolved: data.resolved_count ?? 0,
+            retesting: data.retesting_count ?? 0,
+          })
+          setHasMoreBugs(list.length === PAGE_SIZE)
+          setError('')
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err.message || 'Could not load bugs')
+      })
+      .finally(() => {
+        if (!cancelled) setBugsLoading(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [project.id, view, buildBugParams, refreshSignal])
+
+  async function handleLoadMoreBugs() {
+    setLoadingMoreBugs(true)
+    try {
+      const data = await api.listProjectBugs(
+        project.id,
+        buildBugParams(bugs.length, PAGE_SIZE)
+      )
+      const next = data.bugs || []
+      setBugs((prev) => {
+        const seen = new Set(prev.map((b) => b.id))
+        return [...prev, ...next.filter((b) => !seen.has(b.id))]
+      })
+      setBugCounts({
+        total: data.total_count ?? bugs.length + next.length,
+        open: data.open_count ?? 0,
+        resolved: data.resolved_count ?? 0,
+        retesting: data.retesting_count ?? 0,
+      })
+      setHasMoreBugs(next.length === PAGE_SIZE)
+    } catch (err) {
+      setError(err.message || 'Could not load more bugs')
+    } finally {
+      setLoadingMoreBugs(false)
+    }
+  }
+
   async function handleLoadMoreTasks() {
     setLoadingMore(true)
     try {
@@ -196,10 +313,43 @@ export default function ProjectWorkspace({
   async function refreshActiveTab() {
     if (view === 'overview') {
       await Promise.all([loadOverview(), onRefreshProject(project.id)])
+    } else if (view === 'bugs') {
+      await Promise.all([loadBugs(bugs.length), onRefreshProject(project.id)])
     } else {
       await Promise.all([loadTasks(tasks.length), onRefreshProject(project.id)])
     }
   }
+
+  async function handleCreateBug(payload) {
+    const created = await api.createBug(project.id, payload)
+    await Promise.all([loadBugs(bugs.length), onRefreshProject(project.id)])
+    onNotify?.(`Reported ${created?.bug_key || 'bug'}`)
+  }
+
+  async function handleBugAction(actionFn, bug, message) {
+    setActingBugId(bug.id)
+    setError('')
+    try {
+      await actionFn(bug.id)
+      await Promise.all([loadBugs(bugs.length), onRefreshProject(project.id)])
+      onNotify?.(message)
+    } catch (err) {
+      setError(err.message || 'Could not update bug')
+      onNotify?.(err.message || 'Could not update bug', 'error')
+    } finally {
+      setActingBugId(null)
+    }
+  }
+
+  function clearBugFilters() {
+    setBugQ('')
+    setBugStatusFilter('')
+    setBugSeverityFilter('')
+  }
+
+  const hasActiveBugFilters = Boolean(
+    bugQ.trim() || bugStatusFilter || bugSeverityFilter
+  )
 
   async function handleCreateTask(payload) {
     const created = await api.createTask(project.id, payload)
@@ -436,7 +586,62 @@ export default function ProjectWorkspace({
             <ListTodo size={15} />
             <span>Tasks</span>
           </button>
+          <button
+            type="button"
+            className={view === 'bugs' ? 'active' : ''}
+            onClick={() => {
+              setBugsLoading(bugs.length === 0)
+              setView('bugs')
+            }}
+          >
+            <Bug size={15} />
+            <span>Bugs</span>
+          </button>
         </div>
+
+        {view === 'bugs' && (
+          <div className="filter-strip">
+            <div className="search-box">
+              <Search size={14} />
+              <input
+                type="search"
+                value={bugQ}
+                onChange={(e) => setBugQ(e.target.value)}
+                placeholder="Search bug or #key..."
+              />
+            </div>
+
+            <select
+              value={bugStatusFilter}
+              onChange={(e) => setBugStatusFilter(e.target.value)}
+            >
+              <option value="">All Statuses</option>
+              {BUG_STATUSES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              value={bugSeverityFilter}
+              onChange={(e) => setBugSeverityFilter(e.target.value)}
+            >
+              <option value="">All Severities</option>
+              {BUG_SEVERITIES.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+
+            {hasActiveBugFilters && (
+              <button type="button" className="btn-link" onClick={clearBugFilters}>
+                Clear
+              </button>
+            )}
+          </div>
+        )}
 
         {view === 'list' && (
           <div className="filter-strip">
@@ -522,6 +727,38 @@ export default function ProjectWorkspace({
               setView('list')
             }}
           />
+        ) : view === 'bugs' ? (
+          <>
+            <BugListTab
+              bugs={bugs}
+              counts={bugCounts}
+              loading={bugsLoading}
+              actingBugId={actingBugId}
+              onReportBug={() => setNewBugModalOpen(true)}
+              onSelectBug={(id) => setSelectedBugId(id)}
+              onResolveBug={(bug) =>
+                handleBugAction(api.resolveBug, bug, `Marked ${bug.bug_key} as resolved`)
+              }
+              onRetestBug={(bug) =>
+                handleBugAction(api.retestBug, bug, `Moved ${bug.bug_key} to retesting`)
+              }
+              onReopenBug={(bug) =>
+                handleBugAction(api.reopenBug, bug, `Reopened ${bug.bug_key}`)
+              }
+            />
+            {hasMoreBugs && (
+              <div className="load-more-row">
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  disabled={loadingMoreBugs}
+                  onClick={handleLoadMoreBugs}
+                >
+                  {loadingMoreBugs ? 'Loading...' : 'Load more bugs'}
+                </button>
+              </div>
+            )}
+          </>
         ) : tasksLoading && tasks.length === 0 ? (
           <div className="loading-box">Loading project tasks...</div>
         ) : (
@@ -559,6 +796,27 @@ export default function ProjectWorkspace({
             users={assignableUsers}
             onClose={() => setNewTaskModalOpen(false)}
             onCreate={handleCreateTask}
+          />
+        )}
+
+        {newBugModalOpen && (
+          <BugModal
+            project={project}
+            onClose={() => setNewBugModalOpen(false)}
+            onCreate={handleCreateBug}
+          />
+        )}
+
+        {selectedBugId && (
+          <BugDrawer
+            bugId={selectedBugId}
+            currentUser={currentUser}
+            onClose={() => setSelectedBugId(null)}
+            onChanged={() =>
+              Promise.all([loadBugs(bugs.length), onRefreshProject(project.id)])
+            }
+            onNotify={onNotify}
+            onConfirm={onConfirm}
           />
         )}
       </Suspense>

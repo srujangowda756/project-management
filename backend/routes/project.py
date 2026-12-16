@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from common_functions.activity_helpers import log_activity
 from common_functions.project_helpers import (
     build_project_summaries,
     require_project_access,
@@ -273,7 +274,9 @@ async def create_project(
     db: AsyncSession = Depends(get_db),
 ):
     project_key = data.key or derive_project_key(data.name)
+    project_id = uuid.uuid4()
     project = Project(
+        id=project_id,
         name=data.name,
         key=project_key,
         description=data.description,
@@ -283,6 +286,15 @@ async def create_project(
         links=data.links,
     )
     db.add(project)
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="project_created",
+        entity_type="project",
+        entity_id=project_id,
+        entity_key=project_key,
+        summary=f"Created project {project_key} ({data.name})",
+    )
     await db.commit()
 
     loaded_project = await require_project_access(db, project.id)
@@ -311,6 +323,15 @@ async def update_project(
     project = await require_project_access(db, project_id)
     for field, value in data.model_dump(exclude_unset=True).items():
         setattr(project, field, value)
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="project_updated",
+        entity_type="project",
+        entity_id=project.id,
+        entity_key=project.key,
+        summary=f"Updated project {project.key} ({project.name})",
+    )
     await db.commit()
 
     loaded_project = await require_project_access(db, project_id)
@@ -325,5 +346,14 @@ async def delete_project(
     db: AsyncSession = Depends(get_db),
 ):
     project = await require_project_access(db, project_id)
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="project_deleted",
+        entity_type="project",
+        entity_id=project.id,
+        entity_key=project.key,
+        summary=f"Deleted project {project.key} ({project.name})",
+    )
     await db.delete(project)
     await db.commit()

@@ -7,11 +7,14 @@ from fastapi.responses import JSONResponse
 from core.config import settings
 from core.rate_limit import get_client_ip, rate_limiter
 from database import Base, engine
+import model.activity  # noqa: F401
+import model.bug  # noqa: F401
 import model.note  # noqa: F401
 import model.project  # noqa: F401
 import model.task  # noqa: F401
 import model.user  # noqa: F401
 from routes.admin import route as admin_route
+from routes.bug import route as bug_router
 from routes.note import route as note_router
 from routes.project import route as project_router
 from routes.task import route as task_router
@@ -30,7 +33,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Project Management API",
     description="Company project management backend",
-    version="1.0.4",
+    version="1.0.5",
     lifespan=lifespan,
 )
 
@@ -103,4 +106,5 @@ app.include_router(user_router)
 app.include_router(admin_route)
 app.include_router(project_router)
 app.include_router(task_router)
+app.include_router(bug_router)
 app.include_router(note_router)

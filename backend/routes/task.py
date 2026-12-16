@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from common_functions.activity_helpers import log_activity
 from common_functions.project_helpers import (
     apply_task_search,
     load_task_with_relations,
@@ -226,9 +227,12 @@ async def create_task(
 
     now = datetime.now(tz=timezone.utc)
     project.updated_at = now
+    task_id = uuid.uuid4()
+    task_num = max_num + 1
     task = Task(
+        id=task_id,
         project_id=project.id,
-        task_number=max_num + 1,
+        task_number=task_num,
         title=data.title,
         description=data.description,
         status=data.status,
@@ -241,6 +245,15 @@ async def create_task(
         creator_id=current_user.id,
     )
     db.add(task)
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="task_created",
+        entity_type="task",
+        entity_id=task_id,
+        entity_key=f"{project.key}-{task_num}",
+        summary=f"Created task {project.key}-{task_num}: {data.title}",
+    )
     await db.commit()
 
     loaded = await load_task_with_relations(db, task.id)
@@ -302,6 +315,7 @@ async def update_task(
     assignee_to_check = data.assignee_id if "assignee_id" in fields_set else None
     await _validate_assignee(db, assignee_to_check)
 
+    was_done = task.status == TaskStatus.done
     for field in ("title", "description", "priority", "position", "due_date", "assignee_id"):
         if field in fields_set:
             setattr(task, field, getattr(data, field))
@@ -315,6 +329,21 @@ async def update_task(
         )
 
     project.updated_at = datetime.now(tz=timezone.utc)
+    task_key = f"{project.key}-{task.task_number}"
+    completed_now = not was_done and task.status == TaskStatus.done
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="task_completed" if completed_now else "task_updated",
+        entity_type="task",
+        entity_id=task.id,
+        entity_key=task_key,
+        summary=(
+            f"Completed task {task_key}: {task.title}"
+            if completed_now
+            else f"Updated task {task_key}: {task.title}"
+        ),
+    )
     await db.commit()
 
     loaded = await load_task_with_relations(db, task.id)
@@ -332,6 +361,16 @@ async def complete_task(
     _require_assignee_to_complete(task, current_user)
     _apply_status_transition(task, TaskStatus.done)
     project.updated_at = datetime.now(tz=timezone.utc)
+    task_key = f"{project.key}-{task.task_number}"
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="task_completed",
+        entity_type="task",
+        entity_id=task.id,
+        entity_key=task_key,
+        summary=f"Completed task {task_key}: {task.title}",
+    )
     await db.commit()
 
     loaded = await load_task_with_relations(db, task.id)
@@ -346,7 +385,17 @@ async def delete_task(
     db: AsyncSession = Depends(get_db),
 ):
     _require_admin(current_user, "only admins can delete tasks")
-    task, _ = await _load_task_with_project(db, task_id, current_user)
+    task, project = await _load_task_with_project(db, task_id, current_user)
+    task_key = f"{project.key}-{task.task_number}"
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="task_deleted",
+        entity_type="task",
+        entity_id=task.id,
+        entity_key=task_key,
+        summary=f"Deleted task {task_key}: {task.title}",
+    )
     await db.delete(task)
     await db.commit()
 
@@ -432,13 +481,23 @@ async def add_comment(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    task, _ = await _load_task_with_project(db, task_id, current_user)
+    task, project = await _load_task_with_project(db, task_id, current_user)
     comment = TaskComment(
         task_id=task.id,
         author_id=current_user.id,
         content=data.content,
     )
     db.add(comment)
+    task_key = f"{project.key}-{task.task_number}"
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="task_commented",
+        entity_type="task",
+        entity_id=task.id,
+        entity_key=task_key,
+        summary=f"Commented on task {task_key}: {task.title}",
+    )
     await db.commit()
     await db.refresh(comment)
     return CommentResponse(

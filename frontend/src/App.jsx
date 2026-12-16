@@ -412,6 +412,7 @@ export default function App() {
                 onEditProject={() => setProjectModalState({ project: activeProject })}
                 onRefreshProject={syncProjectAndDashboard}
                 onNotify={notify}
+                onConfirm={requestConfirm}
               />
             ) : (
               <div className="loading-box">Loading project...</div>

@@ -7,6 +7,7 @@ from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from common_functions.activity_helpers import log_activity
 from common_functions.project_helpers import (
     apply_task_search,
     serialize_tasks,
@@ -17,11 +18,14 @@ from common_functions.project_helpers import (
 from core.auth import require_role
 from core.utlity import hash_password
 from database import get_db
+from model.activity import UserActivity
 from model.enum import Role, TaskPriority, TaskStatus
 from model.project import Project
 from model.task import Task
 from model.user import User
 from schema.admin import (
+    AdminUserActivityListResponse,
+    AdminUserActivityResponse,
     AdminUserAnalytics,
     AdminUserDetailResponse,
     AdminUserPerformanceSummary,
@@ -326,6 +330,24 @@ async def _build_admin_user_detail(
         )
     )
 
+    total_activity_count = int(
+        (
+            await db.execute(
+                select(func.count(UserActivity.id)).where(UserActivity.user_id == user.id)
+            )
+        ).scalar_one()
+        or 0
+    )
+    activity_rows = (
+        await db.execute(
+            select(UserActivity)
+            .where(UserActivity.user_id == user.id)
+            .order_by(UserActivity.created_at.desc())
+            .limit(25)
+        )
+    ).scalars().all()
+    activities = [AdminUserActivityResponse.model_validate(a) for a in activity_rows]
+
     return AdminUserDetailResponse(
         id=user.id,
         name=user.name,
@@ -340,6 +362,8 @@ async def _build_admin_user_detail(
         team_performance=team_performance,
         projects=proj_summaries,
         tasks=serialized_tasks,
+        activities=activities,
+        total_activity_count=total_activity_count,
     )
 
 
@@ -397,6 +421,45 @@ async def get_admin_user(
     )
 
 
+@route.get("/users/{user_id}/activities", response_model=AdminUserActivityListResponse)
+async def list_admin_user_activities(
+    user_id: uuid.UUID,
+    category: Optional[str] = Query(
+        default=None, pattern="^(auth|task|bug|project|note|user)$"
+    ),
+    limit: int = Query(default=25, ge=1, le=100),
+    offset: int = Query(default=0, ge=0),
+    actor: User = Depends(admin_only),
+    db: AsyncSession = Depends(get_db),
+):
+    target_exists = (
+        await db.execute(select(User.id).where(User.id == user_id))
+    ).scalar_one_or_none()
+    if target_exists is None:
+        raise HTTPException(status_code=404, detail="user not found")
+
+    stmt = select(UserActivity).where(UserActivity.user_id == user_id)
+    count_stmt = select(func.count(UserActivity.id)).where(
+        UserActivity.user_id == user_id
+    )
+    if category is not None:
+        stmt = stmt.where(UserActivity.entity_type == category)
+        count_stmt = count_stmt.where(UserActivity.entity_type == category)
+
+    total_count = int((await db.execute(count_stmt)).scalar_one() or 0)
+    rows = (
+        await db.execute(
+            stmt.order_by(UserActivity.created_at.desc())
+            .offset(offset)
+            .limit(limit)
+        )
+    ).scalars().all()
+    return AdminUserActivityListResponse(
+        activities=[AdminUserActivityResponse.model_validate(r) for r in rows],
+        total_count=total_count,
+    )
+
+
 @route.get("/tasks", response_model=list[TaskResponse])
 async def list_admin_tasks(
     project_id: Optional[uuid.UUID] = None,
@@ -448,7 +511,9 @@ async def add_new_user(
     actor: User = Depends(admin_only),
     db: AsyncSession = Depends(get_db),
 ):
+    new_id = uuid.uuid4()
     new_user = User(
+        id=new_id,
         name=data.name,
         email=data.email,
         password_hash=await hash_password(data.password),
@@ -456,6 +521,14 @@ async def add_new_user(
     )
     try:
         db.add(new_user)
+        log_activity(
+            db,
+            user_id=actor.id,
+            action="user_created",
+            entity_type="user",
+            entity_id=new_id,
+            summary=f"Created user {data.name} ({data.email})",
+        )
         await db.commit()
         await db.refresh(new_user)
     except IntegrityError:
@@ -476,5 +549,13 @@ async def remove_user(
     if result.rowcount == 0:
         await db.rollback()
         raise HTTPException(status_code=404, detail="user not found")
+    log_activity(
+        db,
+        user_id=actor.id,
+        action="user_removed",
+        entity_type="user",
+        entity_id=id,
+        summary=f"Removed user {id}",
+    )
     await db.commit()
     return {"detail": "user removed", "id": str(id)}

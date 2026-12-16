@@ -55,6 +55,25 @@ class AdminUserAnalytics(BaseModel):
     tasks_by_priority: dict[str, int] = Field(default_factory=dict)
 
 
+class AdminUserActivityResponse(BaseModel):
+    id: uuid.UUID
+    user_id: uuid.UUID
+    action: str
+    entity_type: Optional[str] = None
+    entity_id: Optional[uuid.UUID] = None
+    entity_key: Optional[str] = None
+    summary: str
+    ip_address: Optional[str] = None
+    created_at: datetime
+
+    model_config = {"from_attributes": True}
+
+
+class AdminUserActivityListResponse(BaseModel):
+    activities: list[AdminUserActivityResponse]
+    total_count: int
+
+
 class AdminUserProjectSummary(BaseModel):
     id: uuid.UUID
     name: str
@@ -80,3 +99,5 @@ class AdminUserDetailResponse(BaseModel):
     team_performance: list[AdminUserPerformanceSummary] = []
     projects: list[AdminUserProjectSummary] = []
     tasks: list[TaskResponse] = []
+    activities: list[AdminUserActivityResponse] = []
+    total_activity_count: int = 0

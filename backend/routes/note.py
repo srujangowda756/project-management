@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from common_functions.activity_helpers import log_activity
 from core.auth import get_current_user
 from database import get_db
 from model.note import Note
@@ -59,13 +60,23 @@ async def create_note(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
+    note_id = uuid.uuid4()
     note = Note(
+        id=note_id,
         user_id=current_user.id,
         title=data.title,
         content=data.content,
         is_pinned=data.is_pinned,
     )
     db.add(note)
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="note_created",
+        entity_type="note",
+        entity_id=note_id,
+        summary=f"Created note: {data.title}",
+    )
     await db.commit()
     await db.refresh(note)
     return NoteResponse.model_validate(note)
@@ -103,5 +114,13 @@ async def delete_note(
     db: AsyncSession = Depends(get_db),
 ):
     note = await _get_owned_note(db, note_id, current_user)
+    log_activity(
+        db,
+        user_id=current_user.id,
+        action="note_deleted",
+        entity_type="note",
+        entity_id=note.id,
+        summary=f"Deleted note: {note.title}",
+    )
     await db.delete(note)
     await db.commit()
